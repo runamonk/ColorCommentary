@@ -53,12 +53,14 @@
 	"rules":
 	[
 		// Tabs: the others step back, the one you're on stands out. General rules first; the selected ones win.
-		{ "class": "tab_label", "fg": "var(tab_label_dim)" },
+		{ "class": "tab_label", "fg": "var(tab_label_dim)", "font.bold": false },
 		{ "class": "tab_label", "parents": [{ "class": "tab_control", "attributes": ["selected"] }], "fg": "var(tab_label_selected)", "font.bold": true },
 		// The selected repository tab gets an accent wash and accent edges.
+		// Sublime keeps a layer value after the tab stops being selected unless a plain rule sets it, so clear the wash here.
+		{ "class": "tab_control", "layer2.tint": "var(blue)", "layer2.opacity": 0.0 },
 		{ "class": "tab_control", "attributes": ["selected"], "layer2.tint": "var(blue)", "layer2.opacity": 0.12,
 		  "layer3.tint": "var(blue)", "layer3.opacity": 0.9 },
-		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }], "fg": "var(details_tab_label_dim)" },
+		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }], "fg": "var(details_tab_label_dim)", "font.bold": false },
 		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }, { "class": "tab", "attributes": ["selected"] }], "fg": "var(tab_button_fg)", "font.bold": true }
 	]
 }
