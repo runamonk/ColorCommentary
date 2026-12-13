@@ -13,6 +13,17 @@ Edits Sublime Text and Sublime Merge themes and color schemes without hand-editi
   preview: a mock editor and diff, or a mock Merge window for Merge themes.
 - A mistake marks the box red and says what's wrong; the rest keeps working.
 
+## New themes
+
+- **New…** makes a UI theme and a matching color scheme from a palette: Nord, Gruvbox, Tokyo Night,
+  Catppuccin, Solarized and more. For Merge it also writes the settings that tie the scheme to the theme.
+- Both refer to the palette's 16 colors by name (`base00`–`base0F`), so changing one later recolors
+  everything that uses it.
+- The UI theme extends Sublime's own Default or Merge theme, so it needs no images of its own.
+- The palettes live in [themes/palettes.json](themes/palettes.json). The app ships with a copy and
+  checks that file on GitHub at most once a day, so adding a palette there needs no new release.
+- A name that's already taken anywhere is refused, so nobody's hand-made theme gets written over.
+
 ## Saving
 
 - Built-in and installed themes are never changed. **Save as…** writes your own copy into the

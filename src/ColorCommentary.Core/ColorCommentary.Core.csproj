@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\themes\palettes.json" LogicalName="palettes.json" />
+    <EmbeddedResource Include="Templates\*.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,46 @@
+{
+	// Sublime Text: extends Default Dark or Default, which draw everything with their own images,
+	// and only recolors them. Tabs and the editor take their colors from the color scheme.
+	"extends": "",
+	"variables":
+	{
+		"base00": "", "base01": "", "base02": "", "base03": "", "base04": "", "base05": "", "base06": "", "base07": "",
+		"base08": "", "base09": "", "base0A": "", "base0B": "", "base0C": "", "base0D": "", "base0E": "", "base0F": "",
+
+		"base_hue": "var(base0D)",
+		"ui_bg": "var(base01)",
+		"text_fg": "var(base05)",
+		"link_fg": "var(base0D)",
+		"button_bg": "var(base02)",
+
+		"sidebar_bg": "var(base01)",
+		"sidebar_row_selected": "var(base02)",
+		"sidebar_heading": "var(base04)",
+		"sidebar_label": "var(base05)",
+		"sidebar_label_selected": "var(base07)",
+		"sidebar_label_ignored": "var(base03)",
+
+		"panel_bg": "var(base01)",
+		"overlay_bg": "var(base01)",
+		"status_bar_bg": "var(base01)",
+		"progress_bar_fg": "var(base0D)",
+		"dialog_button_bg": "var(base02)",
+		"icon_button_highlight": "var(base02)",
+
+		"quick_panel_label_color": "var(base05)",
+		"quick_panel_path_label_color": "var(base04)",
+		"quick_panel_matched_label_color": "var(base0D)",
+		"quick_panel_matched_path_label_color": "var(base0D)",
+		"quick_panel_selected_row_bg": "var(base02)",
+		"quick_panel_selected_label_color": "var(base07)",
+		"quick_panel_selected_path_label_color": "var(base05)",
+		"quick_panel_selected_matched_label_color": "var(base0D)",
+		"quick_panel_selected_matched_path_label_color": "var(base0D)",
+
+		"radio_selected": "var(base0D)",
+		"radio_border-selected": "var(base0D)",
+		"checkbox_selected": "var(base0D)",
+		"checkbox_border-selected": "var(base0D)"
+	},
+	"rules": []
+}

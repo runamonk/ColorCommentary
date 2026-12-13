@@ -8,7 +8,7 @@ namespace ColorCommentary.Core;
 public static class ThemeWriter
 {
     // Sublime Merge reads a theme's color schemes from these, named "<area> - <theme>.sublime-settings".
-    private static readonly string[] MergeAreas = ["Commit Message", "Commit Message (Read Only)", "Diff", "File Mode", "Git Output"];
+    internal static readonly string[] MergeAreas = ["Commit Message", "Commit Message (Read Only)", "Diff", "File Mode", "Git Output"];
 
     public static string Extension(ThemeKind kind) => kind == ThemeKind.UiTheme ? ".sublime-theme" : ".sublime-color-scheme";
 
@@ -302,7 +302,7 @@ public static class ThemeWriter
 
     // Only ever inside User, and never through a link. The first time a file is changed, its old self
     // is kept beside it as .bak.
-    private static void Write(SublimeInstall install, string path, string text)
+    internal static void Write(SublimeInstall install, string path, string text)
     {
         var user = Path.TrimEndingDirectorySeparator(Path.GetFullPath(install.UserFolder));
         var full = Path.GetFullPath(path);

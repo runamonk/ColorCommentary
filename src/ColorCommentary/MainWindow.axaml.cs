@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
 
     private readonly ThemeCatalog _themes = new(Program.DataFolder);
+    private readonly PaletteStore _palettes = new(Path.Combine(Program.DataFolder, "palettes"));
     private readonly Dictionary<SublimeProduct, SublimeInstall?> _installs = [];
     // Documents with unsaved edits stay here while you look at others, keyed by program and file name.
     private readonly Dictionary<string, ThemeDocument> _open = new(StringComparer.OrdinalIgnoreCase);
@@ -374,6 +375,7 @@ public partial class MainWindow : Window
     private void UpdateButtons()
     {
         var doc = _doc;
+        NewButton.IsEnabled = _install != null;
         RevertButton.IsEnabled = doc?.Changed == true;
         SaveAsButton.IsEnabled = doc != null;
         SaveButton.IsEnabled = doc is { Changed: true, IsYours: true };
@@ -429,6 +431,22 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
         { Log("Couldn't save: " + error.Message); }
+    }
+
+    private async void New_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_install is not { } install) return;
+        var choice = await PaletteDialog.Ask(this, install, _palettes);
+        if (choice == null) return;
+        try
+        {
+            var made = PaletteThemes.Create(install, choice.Palette, choice.Name);
+            if (choice.Use) PaletteThemes.Use(install, made);
+            Log(choice.Use ? $"Made {choice.Name} and switched {install.Name} to it." : $"Made {choice.Name}. Use it to switch {install.Name} to it.");
+            FillThemes(Kind == ThemeKind.UiTheme ? made.Theme : made.Scheme);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
+        { Log("Couldn't make it: " + error.Message); }
     }
 
     private void Use_Click(object? sender, RoutedEventArgs e)
