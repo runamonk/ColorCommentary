@@ -1,0 +1,145 @@
+using System.Text.Json.Nodes;
+using ColorCommentary.Core;
+
+namespace ColorCommentary.Tests;
+
+public class ThemeWriterTests
+{
+    private const string Theme = """{ "variables": { "bg": "#101010", "fg": "white" }, "rules": [] }""";
+
+    [Fact]
+    public void SavingAsANewThemeExtendsTheOriginalWithOnlyTheChanges()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", Theme),
+            ("Diff - Merge Dark.sublime-settings", """{ "color_scheme": "Mariana.sublime-color-scheme" }"""),
+            ("Widget - Merge Dark.sublime-settings", """{ "color_scheme": "Widget.hidden-color-scheme" }"""));
+        var doc = ThemeDocument.Load(t.Install, "Merge Dark.sublime-theme");
+        doc.Entries.Single(e => e.Key == "fg").Expression = "#eeeeee";
+
+        Assert.Equal("Mine.sublime-theme", ThemeWriter.SaveAs(doc, " Mine "));
+
+        var saved = SublimeJson.ParseObject(File.ReadAllText(t.User("Mine.sublime-theme")));
+        Assert.Equal("Merge Dark.sublime-theme", saved["extends"]!.GetValue<string>());
+        Assert.Equal("""{"fg":"#eeeeee"}""", saved["variables"]!.ToJsonString());
+        // Merge finds a theme's color schemes by its name, so those come along.
+        Assert.Contains("Mariana", File.ReadAllText(t.User("Diff - Mine.sublime-settings")));
+        Assert.True(File.Exists(t.User("Widget - Mine.sublime-settings")));
+        var mine = ThemeDocument.Load(t.Install, "Mine.sublime-theme");
+        Assert.True(mine.IsYours);
+        Assert.Equal("#eeeeee", mine.Entries.Single(e => e.Key == "fg").Expression);
+        Assert.Equal("Merge Dark.sublime-theme", mine.Extends);
+    }
+
+    [Fact]
+    public void YourOwnThemeSavesInPlaceAndKeepsABackup()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge.sublime-theme", Theme));
+        var path = t.Loose("User", "Mine.sublime-theme", """{ "extends": "Merge.sublime-theme", "variables": { "bg": "#000" }, "rules": [ { "class": "x" } ] }""");
+        var doc = ThemeDocument.Load(t.Install, "Mine.sublime-theme");
+        doc.Entries.Single(e => e.Key == "bg").Expression = "#111";
+        doc.Entries.Single(e => e.Key == "fg").Expression = "#222";
+
+        ThemeWriter.Save(doc);
+
+        var saved = SublimeJson.ParseObject(File.ReadAllText(path));
+        Assert.Equal("#111", saved["variables"]!["bg"]!.GetValue<string>());
+        Assert.Equal("#222", saved["variables"]!["fg"]!.GetValue<string>());
+        Assert.Single((JsonArray)saved["rules"]!);
+        Assert.Contains("#000", File.ReadAllText(path + ".bak"));
+    }
+
+    [Fact]
+    public void ACopyOfYourOwnThemeDoesNotChainOffIt()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge.sublime-theme", Theme));
+        t.Loose("User", "Mine.sublime-theme", """{ "extends": "Merge.sublime-theme", "variables": { "bg": "#000" }, "rules": [] }""");
+        var doc = ThemeDocument.Load(t.Install, "Mine.sublime-theme");
+        ThemeWriter.SaveAs(doc, "Mine Too");
+        var saved = SublimeJson.ParseObject(File.ReadAllText(t.User("Mine Too.sublime-theme")));
+        Assert.Equal("Merge.sublime-theme", saved["extends"]!.GetValue<string>());
+        Assert.Equal("#000", saved["variables"]!["bg"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ASchemeSavedAsNewIsAFullCopy()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Color Scheme - Default", ("Mariana.sublime-color-scheme", """
+            { "variables": { "blue": "#6699cc" }, "globals": { "background": "#303841", "line_diff_width": 2 },
+              "rules": [ { "scope": "comment", "foreground": "#a6acb9", "font_style": "italic" } ] }
+            """));
+        var doc = ThemeDocument.Load(t.Install, "Mariana.sublime-color-scheme");
+        doc.Entries.Single(e => e.Section == Section.Rules).Expression = "var(blue)";
+        ThemeWriter.SaveAs(doc, "Mariana Blue");
+        var saved = SublimeJson.ParseObject(File.ReadAllText(t.User("Mariana Blue.sublime-color-scheme")));
+        Assert.Equal("Mariana Blue", saved["name"]!.GetValue<string>());
+        Assert.Equal(2, saved["globals"]!["line_diff_width"]!.GetValue<int>());
+        Assert.Equal("var(blue)", saved["rules"]![0]!["foreground"]!.GetValue<string>());
+        Assert.Equal("italic", saved["rules"]![0]!["font_style"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void NamesThatClashOrCantBeFilesAreRefused()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge.sublime-theme", Theme));
+        Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "Merge"));
+        Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "a/b"));
+        Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "  "));
+        Assert.Null(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "Merge Pink"));
+    }
+
+    [Fact]
+    public void ChangingASettingKeepsTheRestOfTheFile()
+    {
+        using var t = new TestInstall();
+        var path = t.Loose("User", "Preferences.sublime-settings", """
+            {
+                // "theme": "Old.sublime-theme",
+                "font_face": "Fira Code",
+                "theme": "Dracula.sublime-theme",
+                "hardware_acceleration": "opengl",
+                "hardware_acceleration": "none",
+            }
+            """);
+        ThemeWriter.SetSetting(path, "theme", "Mine.sublime-theme");
+        var text = File.ReadAllText(path);
+        Assert.Contains("// \"theme\": \"Old.sublime-theme\"", text);
+        Assert.Contains("\"theme\": \"Mine.sublime-theme\"", text);
+        Assert.Contains("\"hardware_acceleration\": \"none\"", text);
+        Assert.Equal("Mine.sublime-theme", SublimeJson.ReadString(text, "theme"));
+
+        ThemeWriter.SetSetting(path, "color_scheme", "Night.sublime-color-scheme");
+        Assert.Equal("Night.sublime-color-scheme", SublimeJson.ReadString(File.ReadAllText(path), "color_scheme"));
+        Assert.Contains("Dracula", File.ReadAllText(path + ".bak"));
+
+        var fresh = t.User("New.sublime-settings");
+        ThemeWriter.SetSetting(fresh, "color_scheme", "X.sublime-color-scheme");
+        Assert.Equal("X.sublime-color-scheme", SublimeJson.ReadString(File.ReadAllText(fresh), "color_scheme"));
+    }
+
+    [Fact]
+    public void UsingASchemeInMergeSetsItForTheCurrentThemesAreas()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Default", ("Preferences.sublime-settings", """{ "theme": "Merge Dark.sublime-theme" }"""));
+        t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", Theme),
+            ("Diff - Merge Dark.sublime-settings", """{ "color_scheme": "Mariana.sublime-color-scheme" }"""),
+            ("File Mode - Merge Dark.sublime-settings", """{ "color_scheme": "Mariana.sublime-color-scheme" }"""),
+            ("Mariana.sublime-color-scheme", """{ "globals": { "background": "#303841" }, "rules": [] }"""));
+        t.Loose("Scheme", "Night.sublime-color-scheme", """{ "globals": { "background": "#000" }, "rules": [] }""");
+        Assert.Equal("Mariana.sublime-color-scheme", ThemeWriter.SchemeFor(t.Install, "Merge Dark.sublime-theme"));
+
+        ThemeWriter.Use(ThemeDocument.Load(t.Install, "Night.sublime-color-scheme"));
+
+        Assert.Equal("Night.sublime-color-scheme", ThemeWriter.SchemeFor(t.Install, "Merge Dark.sublime-theme"));
+        Assert.True(File.Exists(t.User("File Mode - Merge Dark.sublime-settings")));
+        Assert.False(File.Exists(t.User("Git Output - Merge Dark.sublime-settings")));
+
+        ThemeWriter.Use(ThemeDocument.Load(t.Install, "Merge Dark.sublime-theme"));
+        Assert.Equal("Merge Dark.sublime-theme", ThemeWriter.CurrentTheme(t.Install));
+    }
+}

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ColorCommentary.Core/ColorCommentary.Core.csproj" />
+    <Project Path="src/ColorCommentary/ColorCommentary.csproj" />
+    <Project Path="src/ColorCommentary.Updater/ColorCommentary.Updater.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ColorCommentary.Tests/ColorCommentary.Tests.csproj" />
+  </Folder>
+</Solution>
