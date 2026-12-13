@@ -44,7 +44,7 @@ public class ColorExpressionTests
     // The percentage is how much of the base color is kept.
     [InlineData("color(black blend(white 75%))", "#404040")]
     [InlineData("color(color(black a(0.5)) blend(white 50%))", "#80808080")]
-    [InlineData("color(color(black a(0)) blenda(white 50%))", "#80808080")]
+    [InlineData("color(color(black a(0)) blenda(white 50%))", "#FFFFFF80")]
     // Variables can hold half an expression.
     [InlineData("color(hsl(0, 100%, 50%) var(dim))", "#CC0000")]
     [InlineData("color(black var(mix))", "#808080")]
@@ -80,5 +80,43 @@ public class ColorExpressionTests
         var color = new Rgba(51, 102, 153);
         var (h, s, l) = color.ToHsl();
         Assert.Equal("#336699", Rgba.FromHsl(h, s, l).ToHex());
+    }
+
+    [Fact]
+    public void BlendingFollowsTheSpec()
+    {
+        // Exactly opposite hues go clockwise: yellow and blue meet at green.
+        Assert.Equal(150, Math.Round(ColorExpression.Evaluate("color(yellow blend(blue 50% hsl))", _ => null).ToHsl().H));
+        // White has no hue, so blue keeps its own.
+        Assert.Equal(240, Math.Round(ColorExpression.Evaluate("color(blue blend(white 50% hsl))", _ => null).ToHsl().H));
+        // A clear color adds nothing to blenda's mix.
+        Assert.Equal("#0000FF80", Hex("color(rgba(255, 0, 0, 0) blenda(blue 50%))"));
+    }
+
+    [Fact]
+    public void APlainNumberIsAFraction()
+    {
+        Assert.Equal(0.9, ColorExpression.Evaluate("color(red l(0.9))", _ => null).ToHsl().L, 2);
+        Assert.Equal(0.6, ColorExpression.Evaluate("color(hsl(0, 100%, 30%) l(* 2))", _ => null).ToHsl().L, 2);
+    }
+
+    [Fact]
+    public void RunawayExpressionsStopWithAReason()
+    {
+        var doubling = new Dictionary<string, string> { ["v20"] = "red" };
+        for (var i = 0; i < 20; i++) doubling["v" + i] = $"color(var(v{i + 1}) blend(var(v{i + 1}) 50%))";
+        Assert.False(ColorExpression.TryEvaluate("var(v0)", n => doubling.GetValueOrDefault(n), out _, out var error));
+        Assert.Contains("too long", error);
+        var nested = string.Concat(Enumerable.Repeat("color(", 5000)) + "red";
+        Assert.False(ColorExpression.TryEvaluate(nested, _ => null, out _, out error));
+        Assert.Contains("nested too deeply", error);
+    }
+
+    [Fact]
+    public void MinContrastStopsAsSoonAsItReads()
+    {
+        var background = ColorExpression.Evaluate("#222", _ => null);
+        var moved = ColorExpression.Evaluate("color(#336699 min-contrast(#222 4.5))", _ => null);
+        Assert.InRange(Rgba.Contrast(moved, background), 4.5, 4.6);
     }
 }

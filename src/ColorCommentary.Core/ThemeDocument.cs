@@ -55,6 +55,10 @@ public sealed class ThemeDocument
     // What the color scheme gives a UI theme: --background, --foreground, --accent and the --ish hues.
     public IReadOnlyDictionary<string, string> SchemeValues { get; set; } = new Dictionary<string, string>();
 
+    // Which file, and where in its rules, each of Rules came from; and how many rules each file had.
+    public IReadOnlyList<(int Source, int Index)> RuleSources { get; private init; } = [];
+    public IReadOnlyList<int>? SourceRuleCounts { get; private init; }
+
     public string DisplayName => Path.GetFileNameWithoutExtension(FileName);
     // Saved by this app (or by hand) in User, so it can be changed in place.
     public bool IsYours => Sources.Count > 0 && Sources.All(s => s.Origin == Origin.User);
@@ -116,9 +120,12 @@ public sealed class ThemeDocument
         var variables = new List<(string Name, string Value)>();
         var globals = new List<(string Name, string Value)>();
         var rules = new JsonArray();
+        var ruleSources = new List<(int Source, int Index)>();
+        var ruleCounts = new int[sources.Count];
         JsonObject rawVariables = [], rawGlobals = [];
-        foreach (var source in sources)
+        for (var s = 0; s < sources.Count; s++)
         {
+            var source = sources[s];
             var json = Parse(source);
             Merge(variables, Variables(json["variables"] as JsonObject));
             Merge(globals, Variables(json["globals"] as JsonObject));
@@ -126,8 +133,15 @@ public sealed class ThemeDocument
                 if (json[key] is JsonObject values)
                     foreach (var (name, value) in values) raw[name] = value?.DeepClone();
             if (json["rules"] is JsonArray more)
-                foreach (var rule in more)
-                    if (rule is JsonObject) rules.Add(rule.DeepClone());
+            {
+                ruleCounts[s] = more.Count;
+                for (var j = 0; j < more.Count; j++)
+                    if (more[j] is JsonObject rule)
+                    {
+                        rules.Add(rule.DeepClone());
+                        ruleSources.Add((s, j));
+                    }
+            }
         }
         var entries = new List<Entry>();
         foreach (var (name, value) in variables) AddEntry(entries, Section.Variables, name, name, value, false);
@@ -141,7 +155,7 @@ public sealed class ThemeDocument
                     entries.Add(new Entry { Section = Section.Rules, Key = property, Rule = i, Label = label, Original = value, Expression = value });
         }
         var document = new ThemeDocument { Install = install, Kind = ThemeKind.ColorScheme, FileName = fileName, Sources = sources, Entries = entries, Rules = rules,
-            RawVariables = rawVariables, RawGlobals = rawGlobals };
+            RawVariables = rawVariables, RawGlobals = rawGlobals, RuleSources = ruleSources, SourceRuleCounts = ruleCounts };
         document.MarkColors();
         return document;
     }

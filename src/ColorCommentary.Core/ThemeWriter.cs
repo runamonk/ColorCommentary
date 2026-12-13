@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace ColorCommentary.Core;
 
@@ -20,7 +19,8 @@ public static class ThemeWriter
         if (name.Length == 0) return "Give it a name.";
         if (name.Length > 100) return "That name is too long.";
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.')) return "A name can't contain \\ / : * ? \" < > | or end with a dot.";
-        if (install.Named(name + Extension(kind)).Count > 0) return $"{install.Name} already has one called {name}.";
+        if (install.Named(name + Extension(kind)).Count > 0 || File.Exists(Path.Combine(install.UserFolder, name + Extension(kind))))
+            return $"{install.Name} already has one called {name}.";
         return null;
     }
 
@@ -28,20 +28,33 @@ public static class ThemeWriter
     public static string Save(ThemeDocument document)
     {
         if (!document.IsYours) throw new InvalidOperationException("Only themes in Packages\\User are saved in place.");
-        var path = document.Sources[^1].Source;
-        var json = SublimeJson.ParseObject(File.ReadAllText(path));
+        // A rule goes back into the file it came from; variables and globals into the last file, which wins.
+        var files = new Dictionary<int, JsonObject>();
+        JsonObject File(int source)
+        {
+            if (files.TryGetValue(source, out var json)) return json;
+            var path = document.Sources[source].Source;
+            json = SublimeJson.ParseObject(System.IO.File.ReadAllText(path));
+            if (document.SourceRuleCounts is { } counts && ((json["rules"] as JsonArray)?.Count ?? 0) != counts[source])
+                throw new IOException($"{Path.GetFileName(path)} changed since it was opened. Reload (F5) and make the change again.");
+            return files[source] = json;
+        }
+        var last = File(document.Sources.Count - 1);
         foreach (var entry in document.Entries.Where(e => e.Changed))
         {
             if (entry.Section == Section.Rules)
             {
-                if (json["rules"] is JsonArray rules && entry.Rule < rules.Count && rules[entry.Rule] is JsonObject rule)
-                    rule[entry.Key] = entry.Expression;
+                var (source, index) = document.RuleSources[entry.Rule];
+                // The rule must still be the one that was opened, not just one at the same place.
+                if (File(source)["rules"] is not JsonArray rules || rules[index] is not JsonObject rule || !JsonNode.DeepEquals(rule, document.Rules[entry.Rule]))
+                    throw new IOException($"{Path.GetFileName(document.Sources[source].Source)} changed since it was opened. Reload (F5) and make the change again.");
+                rule[entry.Key] = entry.Expression;
             }
-            else Child(json, entry.Section == Section.Globals ? "globals" : "variables")[entry.Key] = entry.Expression;
+            else Child(last, entry.Section == Section.Globals ? "globals" : "variables")[entry.Key] = entry.Expression;
         }
-        Write(path, SublimeJson.Write(json));
+        foreach (var (source, json) in files) Write(document.Install, document.Sources[source].Source, SublimeJson.Write(json));
         document.Install.Refresh();
-        return path;
+        return document.Sources[^1].Source;
     }
 
     // A new theme in User. A UI theme extends the one it came from, holding only what changed;
@@ -57,10 +70,20 @@ public static class ThemeWriter
         {
             // A copy of one of yours extends what that one extends, so they don't pile up in a chain.
             var copyOwn = document.IsYours && document.Extends != null;
+            // Your own copy keeps everything its files set, numbers and options included, not just colors.
             var variables = new JsonObject();
+            var rules = new JsonArray();
+            if (copyOwn)
+                foreach (var source in document.Sources)
+                {
+                    var own = SublimeJson.ParseObject(source.ReadText());
+                    if (own["variables"] is JsonObject values)
+                        foreach (var (key, value) in values) variables[key] = value?.DeepClone();
+                    if (own["rules"] is JsonArray more)
+                        foreach (var rule in more) rules.Add(rule?.DeepClone());
+                }
             foreach (var entry in document.Entries.Where(e => copyOwn ? !e.Inherited || e.Changed : e.Changed))
                 variables[entry.Key] = entry.Expression;
-            var rules = copyOwn && SublimeJson.ParseObject(document.Sources[^1].ReadText())["rules"] is JsonArray own ? own.DeepClone() : new JsonArray();
             json = new JsonObject { ["extends"] = copyOwn ? document.Extends : document.FileName, ["variables"] = variables, ["rules"] = rules };
             CopyAreaSettings(install, document.DisplayName, name);
         }
@@ -77,7 +100,9 @@ public static class ThemeWriter
             }
             json = new JsonObject { ["name"] = name, ["variables"] = variables, ["globals"] = globals, ["rules"] = rules };
         }
-        Write(Path.Combine(install.UserFolder, fileName), SublimeJson.Write(json));
+        var target = Path.Combine(install.UserFolder, fileName);
+        if (File.Exists(target)) throw new IOException($"{install.Name} already has one called {name}.");
+        Write(install, target, SublimeJson.Write(json));
         install.Refresh();
         return fileName;
     }
@@ -95,7 +120,7 @@ public static class ThemeWriter
             var merged = new JsonObject();
             foreach (var resource in group)
                 foreach (var (key, value) in SublimeJson.ParseObject(resource.ReadText())) merged[key] = value?.DeepClone();
-            Write(target, SublimeJson.Write(merged));
+            Write(install, target, SublimeJson.Write(merged));
         }
     }
 
@@ -104,14 +129,14 @@ public static class ThemeWriter
     {
         var install = document.Install;
         var preferences = Path.Combine(install.UserFolder, "Preferences.sublime-settings");
-        if (document.Kind == ThemeKind.UiTheme) SetSetting(preferences, "theme", document.FileName);
-        else if (install.Product == SublimeProduct.Text) SetSetting(preferences, "color_scheme", document.FileName);
+        if (document.Kind == ThemeKind.UiTheme) SetSetting(install, preferences, "theme", document.FileName);
+        else if (install.Product == SublimeProduct.Text) SetSetting(install, preferences, "color_scheme", document.FileName);
         else
         {
             // Merge takes color schemes from the theme's area settings.
             var theme = Path.GetFileNameWithoutExtension(CurrentTheme(install));
             foreach (var area in SchemeAreas(install, theme))
-                SetSetting(Path.Combine(install.UserFolder, $"{area} - {theme}.sublime-settings"), "color_scheme", document.FileName);
+                SetSetting(install, Path.Combine(install.UserFolder, $"{area} - {theme}.sublime-settings"), "color_scheme", document.FileName);
         }
         install.Refresh();
     }
@@ -132,7 +157,7 @@ public static class ThemeWriter
         foreach (var resource in install.Named(fileName))
         {
             try { value = SublimeJson.ReadString(resource.ReadText(), key) ?? value; }
-            catch (Exception e) when (e is JsonException or IOException) { }
+            catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidDataException) { }
         }
         return value;
     }
@@ -167,36 +192,104 @@ public static class ThemeWriter
     private static string? FileNameOf(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : Path.GetFileName(value.Replace('\\', '/'));
 
-    // Changes one setting in place, keeping the file's comments and layout.
-    public static void SetSetting(string path, string key, string value)
+    // Changes one top-level setting in place, keeping the file's comments and layout.
+    public static void SetSetting(SublimeInstall install, string path, string key, string value)
     {
         var quoted = JsonSerializer.Serialize(value);
         if (!File.Exists(path))
         {
-            Write(path, $"{{\n\t\"{key}\": {quoted},\n}}\n");
+            Write(install, path, $"{{\n\t{JsonSerializer.Serialize(key)}: {quoted},\n}}\n");
             return;
         }
         var text = File.ReadAllText(path);
-        var setting = new Regex("\"" + Regex.Escape(key) + "\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|null|true|false|-?[0-9.]+)");
-        var last = setting.Matches(text).LastOrDefault(m => !Commented(text, m.Index));
-        if (last != null) text = text[..last.Index] + $"\"{key}\": {quoted}" + text[(last.Index + last.Length)..];
-        else
-        {
-            var brace = text.IndexOf('{');
-            if (brace < 0) throw new IOException($"{Path.GetFileName(path)} isn't a settings file.");
-            text = text[..(brace + 1)] + $"\n\t\"{key}\": {quoted}," + text[(brace + 1)..];
-        }
+        var name = Path.GetFileName(path);
         try { using var _ = JsonDocument.Parse(text, SublimeJson.Options); }
-        catch (JsonException e) { throw new IOException($"{Path.GetFileName(path)} couldn't be changed safely: {e.Message}"); }
-        Write(path, text);
+        catch (JsonException e) { throw new IOException($"{name} isn't valid, so it wasn't changed: {e.Message}"); }
+        var (brace, properties) = TopLevel(text) ?? throw new IOException($"{name} isn't a settings file.");
+        var last = properties.LastOrDefault(p => p.Key == key);
+        text = last.Key != null ? text[..last.Start] + quoted + text[last.End..]
+            : text[..(brace + 1)] + $"\n\t{JsonSerializer.Serialize(key)}: {quoted}," + text[(brace + 1)..];
+        try { using var _ = JsonDocument.Parse(text, SublimeJson.Options); }
+        catch (JsonException e) { throw new IOException($"{name} couldn't be changed safely: {e.Message}"); }
+        if (SublimeJson.ReadString(text, key) != value) throw new IOException($"{name} couldn't be changed safely.");
+        Write(install, path, text);
     }
 
-    private static bool Commented(string text, int index)
+    // The root's opening brace, and where each top-level key's value starts and ends. Only for valid files.
+    private static (int Brace, List<(string Key, int Start, int End)> Properties)? TopLevel(string text)
     {
-        var line = text.LastIndexOf('\n', Math.Max(0, index - 1)) + 1;
-        if (text.AsSpan(line, index - line).Contains("//", StringComparison.Ordinal)) return true;
-        var open = text.LastIndexOf("/*", index, StringComparison.Ordinal);
-        return open >= 0 && text.IndexOf("*/", open, StringComparison.Ordinal) is var close && (close < 0 || close > index);
+        var found = new List<(string, int, int)>();
+        var brace = Trivia(text, 0);
+        if (brace >= text.Length || text[brace] != '{') return null;
+        var i = Trivia(text, brace + 1);
+        while (i < text.Length && text[i] != '}')
+        {
+            if (text[i] != '"') return null;
+            var keyEnd = ValueEnd(text, i);
+            var key = JsonSerializer.Deserialize<string>(text[i..keyEnd])!;
+            var colon = Trivia(text, keyEnd);
+            if (colon >= text.Length || text[colon] != ':') return null;
+            var valueStart = Trivia(text, colon + 1);
+            var valueEnd = ValueEnd(text, valueStart);
+            found.Add((key, valueStart, valueEnd));
+            i = Trivia(text, valueEnd);
+            if (i < text.Length && text[i] == ',') i = Trivia(text, i + 1);
+        }
+        return (brace, found);
+    }
+
+    // Past spaces and comments.
+    private static int Trivia(string text, int i)
+    {
+        while (i < text.Length)
+        {
+            if (char.IsWhiteSpace(text[i])) i++;
+            else if (text.AsSpan(i).StartsWith("//"))
+            {
+                var end = text.IndexOfAny(['\n', '\r'], i);
+                i = end < 0 ? text.Length : end + 1;
+            }
+            else if (text.AsSpan(i).StartsWith("/*"))
+            {
+                var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = end < 0 ? text.Length : end + 2;
+            }
+            else break;
+        }
+        return i;
+    }
+
+    // Just past the JSON value that starts at i.
+    private static int ValueEnd(string text, int i)
+    {
+        if (i >= text.Length) return i;
+        if (text[i] == '"')
+        {
+            for (var j = i + 1; j < text.Length; j++)
+            {
+                if (text[j] == '\\') j++;
+                else if (text[j] == '"') return j + 1;
+            }
+            return text.Length;
+        }
+        if (text[i] is '{' or '[')
+        {
+            var depth = 0;
+            var j = i;
+            while (j < text.Length)
+            {
+                var c = text[j];
+                if (c == '"') { j = ValueEnd(text, j); continue; }
+                if (c == '/' && j + 1 < text.Length && text[j + 1] is '/' or '*') { j = Trivia(text, j); continue; }
+                if (c is '{' or '[') depth++;
+                else if (c is '}' or ']' && --depth == 0) return j + 1;
+                j++;
+            }
+            return text.Length;
+        }
+        var k = i;
+        while (k < text.Length && !char.IsWhiteSpace(text[k]) && text[k] is not (',' or '}' or ']' or '/')) k++;
+        return k;
     }
 
     private static JsonObject Child(JsonObject json, string key)
@@ -207,9 +300,20 @@ public static class ThemeWriter
         return child;
     }
 
-    // The first time a file is changed, its old self is kept beside it as .bak.
-    private static void Write(string path, string text)
+    // Only ever inside User, and never through a link. The first time a file is changed, its old self
+    // is kept beside it as .bak.
+    private static void Write(SublimeInstall install, string path, string text)
     {
+        var user = Path.TrimEndingDirectorySeparator(Path.GetFullPath(install.UserFolder));
+        var full = Path.GetFullPath(path);
+        if (!full.StartsWith(user + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"{Path.GetFileName(path)} isn't in the User folder, so it isn't changed.");
+        for (var folder = Path.GetDirectoryName(full); folder != null && folder.Length > user.Length; folder = Path.GetDirectoryName(folder))
+            if (Directory.Exists(folder) && File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException($"{Path.GetFileName(folder)} is a link, so nothing in it is changed.");
+        if (File.Exists(full) && new FileInfo(full).LinkTarget != null)
+            throw new IOException($"{Path.GetFileName(path)} is a link, so it isn't changed.");
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         if (File.Exists(path) && !File.Exists(path + ".bak")) File.Copy(path, path + ".bak");
         AtomicFile.WriteAllText(path, text);
     }
