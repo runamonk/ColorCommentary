@@ -118,6 +118,37 @@ public class PaletteTests
     }
 
     [Fact]
+    public void OneThisAppMadeCanBeRemadeAndTheOldFilesAreKept()
+    {
+        using var t = WithBuiltIns(SublimeProduct.Merge);
+        var palettes = Palette.Parse(PaletteStore.Shipped());
+        PaletteThemes.Create(t.Install, palettes[0], "Mine");
+        var before = File.ReadAllText(t.User("Mine.sublime-color-scheme"));
+        t.Install.Refresh();
+
+        Assert.True(PaletteThemes.Replaceable(t.Install, "Mine"));
+        Assert.Null(PaletteThemes.Problem(t.Install, "Mine"));
+        PaletteThemes.Create(t.Install, palettes[1], "Mine");
+
+        Assert.Equal(before, File.ReadAllText(t.User("Mine.sublime-color-scheme.bak")));
+        Assert.Contains(palettes[1].Colors["base00"], File.ReadAllText(t.User("Mine.sublime-color-scheme")), StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(t.User("Mine.sublime-theme.bak")));
+    }
+
+    [Fact]
+    public void HandMadeThemesAreNotReplaced()
+    {
+        using var t = WithBuiltIns(SublimeProduct.Merge);
+        t.Loose("Dracula", "Dracula.sublime-theme", """{ "extends": "Merge.sublime-theme", "variables": { "mine": "#ff79c6" } }""");
+        t.Loose("User", "Mine.sublime-theme", """{ "extends": "Merge.sublime-theme", "variables": { "mine": "#ff79c6" } }""");
+        t.Loose("User", "Mine.sublime-color-scheme", """{ "variables": {}, "rules": [] }""");
+
+        Assert.False(PaletteThemes.Replaceable(t.Install, "Dracula"));
+        Assert.False(PaletteThemes.Replaceable(t.Install, "Mine"));
+        Assert.NotNull(PaletteThemes.Problem(t.Install, "Mine"));
+    }
+
+    [Fact]
     public void UsingItInTextSwitchesThemeAndScheme()
     {
         using var t = WithBuiltIns(SublimeProduct.Text);

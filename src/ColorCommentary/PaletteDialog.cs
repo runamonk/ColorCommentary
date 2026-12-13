@@ -9,7 +9,7 @@ using ColorCommentary.Core;
 
 namespace ColorCommentary;
 
-internal sealed record PaletteChoice(Palette Palette, string Name, bool Use);
+internal sealed record PaletteChoice(Palette Palette, string Name, bool Use, bool Replacing);
 
 // Picks a palette and a name for the new theme and color scheme made from it.
 internal sealed class PaletteDialog : Window
@@ -20,6 +20,8 @@ internal sealed class PaletteDialog : Window
     private readonly ListBox _list = new() { Height = 360 };
     private readonly TextBox _name = new();
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    // Shown when the name is a theme this app made before, which is then replaced.
+    private readonly TextBlock _replacing = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, FontSize = 12 };
     private readonly CheckBox _use = new() { IsChecked = true };
     private readonly TextBlock _status = new() { FontSize = 12, Opacity = 0.65, TextWrapping = TextWrapping.Wrap };
     private readonly Button _ok = new() { Content = "Create", Classes = { "action", "primary" }, IsDefault = true };
@@ -55,7 +57,7 @@ internal sealed class PaletteDialog : Window
         _ok.Click += (_, _) =>
         {
             if (Selected is { } palette && PaletteThemes.Problem(_install, _name.Text ?? "") == null)
-                Close(new PaletteChoice(palette, (_name.Text ?? "").Trim(), _use.IsChecked == true));
+                Close(new PaletteChoice(palette, (_name.Text ?? "").Trim(), _use.IsChecked == true, _replacing.IsVisible));
         };
         var cancel = new Button { Content = "Cancel", Classes = { "action", "quiet" }, IsCancel = true };
         cancel.Click += (_, _) => Close();
@@ -70,7 +72,7 @@ internal sealed class PaletteDialog : Window
                 new TextBlock { TextWrapping = TextWrapping.Wrap,
                     Text = $"Makes a UI theme and a matching color scheme, saved in {install.UserFolder}. Both are yours to change afterwards." },
                 _filter, border,
-                new TextBlock { Text = "Name", Opacity = 0.75 }, _name, _error, _use, _status,
+                new TextBlock { Text = "Name", Opacity = 0.75 }, _name, _error, _replacing, _use, _status,
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8,
                     Children = { cancel, _ok } }
             }
@@ -149,6 +151,10 @@ internal sealed class PaletteDialog : Window
         var why = Selected == null ? "Pick a palette." : PaletteThemes.Problem(_install, _name.Text ?? "");
         _error.Text = why;
         _error.IsVisible = why != null && (_name.Text ?? "").Trim().Length > 0;
+        var replacing = why == null && PaletteThemes.Replaceable(_install, _name.Text ?? "");
+        _replacing.Text = $"Replaces the {(_name.Text ?? "").Trim()} this app made before, with the newest look. A .bak copy of each file is kept.";
+        _replacing.IsVisible = replacing;
+        _ok.Content = replacing ? "Replace" : "Create";
         _ok.IsEnabled = why == null;
     }
 
