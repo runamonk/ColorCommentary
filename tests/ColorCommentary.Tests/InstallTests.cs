@@ -5,7 +5,7 @@ namespace ColorCommentary.Tests;
 public class InstallTests
 {
     [Fact]
-    public void FilesLoadBuiltInsFirstAndUserLast()
+    public void FilesLoadDefaultFirstThenByPackageThenUser()
     {
         using var t = new TestInstall();
         t.BuiltIn("Theme - Merge", ("Merge.sublime-theme", "{}"), ("button.png", ""));
@@ -13,7 +13,7 @@ public class InstallTests
         t.Loose("User", "Merge.sublime-theme", "{}");
         t.Loose("Dracula", "Dracula.sublime-theme", "{}");
         var order = t.Install.Resources.Select(r => $"{r.Package}/{r.Path}").ToList();
-        Assert.Equal(["Default/Preferences.sublime-settings", "Theme - Merge/Merge.sublime-theme", "Dracula/Dracula.sublime-theme", "User/Merge.sublime-theme"], order);
+        Assert.Equal(["Default/Preferences.sublime-settings", "Dracula/Dracula.sublime-theme", "Theme - Merge/Merge.sublime-theme", "User/Merge.sublime-theme"], order);
         Assert.Equal([Origin.BuiltIn, Origin.User], t.Install.Named("Merge.sublime-theme").Select(r => r.Origin));
     }
 

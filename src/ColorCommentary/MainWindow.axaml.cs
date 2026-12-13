@@ -160,7 +160,7 @@ public partial class MainWindow : Window
             _open[OpenKey(file)] = document;
             return document;
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
             Log($"Couldn't read {file}: {e.Message}");
             return null;
@@ -406,7 +406,7 @@ public partial class MainWindow : Window
             Log($"Saved into {path}.{(InUse() ? $" {_install!.Name} picks it up straight away." : "")}");
             FillThemes(doc.FileName);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
         { Log("Couldn't save: " + error.Message); }
     }
 
@@ -427,7 +427,7 @@ public partial class MainWindow : Window
             Log($"Saved {name}. Use it to switch {install.Name} to it.");
             FillThemes(file);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
         { Log("Couldn't save: " + error.Message); }
     }
 
@@ -440,7 +440,7 @@ public partial class MainWindow : Window
             Log($"{_install!.Name} now uses {doc.DisplayName}.");
             FillThemes(doc.FileName);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
         { Log("Couldn't switch: " + error.Message); }
     }
 
@@ -488,6 +488,14 @@ public partial class MainWindow : Window
         dialog.Opened += (_, _) => AppThemes.ApplyTitleBar(dialog, _themes.Resolve(_settings));
         if (await dialog.ShowDialog<SettingsDialog.Result?>(this) is not { } result) return;
         var moved = result.MergeFolder != _settings.MergeFolder || result.TextFolder != _settings.TextFolder;
+        // Another folder means other files, so unsaved edits can't come along.
+        var unsaved = _open.Values.Where(d => d.Changed).Select(d => d.DisplayName).ToList();
+        if (moved && unsaved.Count > 0 && !await PromptDialog.Confirm(this, "Unsaved changes",
+                $"Changing folders throws away your changes to {string.Join(", ", unsaved)}.", "Throw them away"))
+        {
+            Save(_settings with { AutoUpdateApp = result.AutoUpdate });
+            return;
+        }
         Save(_settings with { MergeFolder = result.MergeFolder, TextFolder = result.TextFolder, AutoUpdateApp = result.AutoUpdate });
         if (!moved) return;
         _open.Clear();

@@ -7,13 +7,38 @@ namespace ColorCommentary.Core;
 public static class SublimeJson
 {
     public static readonly JsonDocumentOptions Options = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true, IndentCharacter = '\t', IndentSize = 1,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
-    // Throws JsonException when it isn't JSON at all.
-    public static JsonObject ParseObject(string text) =>
-        JsonNode.Parse(text, documentOptions: Options) as JsonObject ?? throw new JsonException("Expected a JSON object.");
+    // Throws JsonException when it isn't JSON at all. A repeated key keeps its last value, as in Sublime.
+    public static JsonObject ParseObject(string text)
+    {
+        using var document = JsonDocument.Parse(text, Options);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("Expected a JSON object.");
+        return (JsonObject)Node(document.RootElement)!;
+    }
 
-    public static string Write(JsonNode node) => node.ToJsonString(WriteOptions).Replace("  ", "\t") + "\n";
+    private static JsonNode? Node(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var json = new JsonObject();
+                foreach (var property in element.EnumerateObject()) json[property.Name] = Node(property.Value);
+                return json;
+            case JsonValueKind.Array:
+                return new JsonArray(element.EnumerateArray().Select(Node).ToArray());
+            case JsonValueKind.Null:
+                return null;
+            default:
+                return JsonValue.Create(element.Clone());
+        }
+    }
+
+    public static string Write(JsonNode node) => node.ToJsonString(WriteOptions) + "\n";
 
     // Settings files may repeat a key; the last one counts, as in Sublime.
     public static string? ReadString(string text, string key)

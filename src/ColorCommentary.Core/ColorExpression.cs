@@ -66,6 +66,8 @@ public static class ColorExpression
             if (!using_.Add(name)) throw new FormatException($"{name} refers to itself.");
             var value = lookup(name) ?? throw new FormatException($"There's no variable called {name}.");
             result.Append(Expand(value, lookup, using_, depth + 1));
+            // Variables that use each other twice over can grow without end.
+            if (result.Length > 10_000) throw new FormatException("The variables add up to too long an expression.");
             using_.Remove(name);
             i = close + 1;
         }
@@ -75,6 +77,7 @@ public static class ColorExpression
     private sealed class Parser(string text)
     {
         private int _at;
+        private int _depth;
 
         public bool AtEnd => _at >= text.Length;
 
@@ -114,12 +117,17 @@ public static class ColorExpression
 
         public Rgba Color()
         {
-            SkipSpace();
-            if (!AtEnd && text[_at] == '#') return Hex();
-            var name = Word();
-            if (name.Length == 0) throw Error("Expected a color");
-            if (Next('(')) return Function(name.ToLowerInvariant());
-            return Named(name);
+            if (++_depth > 32) throw new FormatException("The colors are nested too deeply.");
+            try
+            {
+                SkipSpace();
+                if (!AtEnd && text[_at] == '#') return Hex();
+                var name = Word();
+                if (name.Length == 0) throw Error("Expected a color");
+                if (Next('(')) return Function(name.ToLowerInvariant());
+                return Named(name);
+            }
+            finally { _depth--; }
         }
 
         private Rgba Hex()
@@ -207,8 +215,8 @@ public static class ColorExpression
                 {
                     var (op, value, percent) = Amount();
                     var (h, s, l) = color.ToHsl();
-                    // Lightness and saturation are percentages even without the sign; * takes a plain factor too.
-                    var amount = op == '*' && !percent ? value : value / 100;
+                    // A plain number is a fraction (0.9 is 90%), and with * a factor.
+                    var amount = percent ? value / 100 : value;
                     if (adjuster[0] == 'l') l = Math.Clamp(Apply(op, l, amount), 0, 1);
                     else s = Math.Clamp(Apply(op, s, amount), 0, 1);
                     return Rgba.FromHsl(h, s, l, color.A);
@@ -219,9 +227,13 @@ public static class ColorExpression
                     var (_, value, _) = Amount();
                     var keep = Math.Clamp(value / 100, 0, 1);
                     var mode = Word().ToLowerInvariant();
-                    var mixed = mode == "hsl" ? MixHsl(color, other, keep) : new Rgba(
-                        color.R * keep + other.R * (1 - keep), color.G * keep + other.G * (1 - keep), color.B * keep + other.B * (1 - keep), color.A);
-                    return adjuster == "blenda" ? mixed with { A = color.A * keep + other.A * (1 - keep) } : mixed with { A = color.A };
+                    if (adjuster == "blend")
+                        return mode == "hsl" ? MixHsl(color, other, keep) with { A = color.A } : Mix(color, other, keep) with { A = color.A };
+                    // blenda weighs each color by how opaque it is, so a clear color adds nothing.
+                    var alpha = color.A * keep + other.A * (1 - keep);
+                    if (alpha <= 0) return new Rgba(0, 0, 0, 0);
+                    var weight = color.A * keep / alpha;
+                    return (mode == "hsl" ? MixHsl(color, other, weight) : Mix(color, other, weight)) with { A = alpha };
                 }
                 case "min-contrast":
                 {
@@ -241,27 +253,42 @@ public static class ColorExpression
             _ => amount
         };
 
+        private static Rgba Mix(Rgba a, Rgba b, double keep) =>
+            new(a.R * keep + b.R * (1 - keep), a.G * keep + b.G * (1 - keep), a.B * keep + b.B * (1 - keep), a.A);
+
         private static Rgba MixHsl(Rgba a, Rgba b, double keep)
         {
             var (h1, s1, l1) = a.ToHsl();
             var (h2, s2, l2) = b.ToHsl();
-            var dh = ((h2 - h1 + 540) % 360) - 180;
-            return Rgba.FromHsl(h1 + dh * (1 - keep), s1 * keep + s2 * (1 - keep), l1 * keep + l2 * (1 - keep), a.A);
+            // A gray has no hue of its own, so it takes the other one's.
+            if (s1 == 0) h1 = h2;
+            if (s2 == 0) h2 = h1;
+            // The shorter way round; exactly opposite goes clockwise.
+            var dh = h2 - h1;
+            if (dh > 180) dh -= 360;
+            else if (dh <= -180) dh += 360;
+            return Rgba.FromHsl((h1 + dh * (1 - keep) + 360) % 360, s1 * keep + s2 * (1 - keep), l1 * keep + l2 * (1 - keep), a.A);
         }
 
-        // Moves the lightness the shortest way that reaches the contrast, or as far as it goes.
+        // Moves toward white or black, keeping the hue, just far enough to reach the contrast.
         private static Rgba MinContrast(Rgba color, Rgba against, double ratio)
         {
             if (Rgba.Contrast(color, against) >= ratio) return color;
-            var (h, s, l) = color.ToHsl();
-            for (var step = 0.005; step <= 1; step += 0.005)
-                foreach (var next in new[] { l - step, l + step })
+            Rgba white = new(255, 255, 255, color.A), black = new(0, 0, 0, color.A);
+            var lighter = color.Luminance >= against.Luminance;
+            foreach (var target in lighter ? new[] { white, black } : [black, white])
+            {
+                if (Rgba.Contrast(target, against) < ratio) continue;
+                double low = 0, high = 1;
+                for (var i = 0; i < 30; i++)
                 {
-                    if (next < 0 || next > 1) continue;
-                    var tried = Rgba.FromHsl(h, s, next, color.A);
-                    if (Rgba.Contrast(tried, against) >= ratio) return tried;
+                    var middle = (low + high) / 2;
+                    if (Rgba.Contrast(Mix(target, color, middle), against) >= ratio) high = middle;
+                    else low = middle;
                 }
-            return Rgba.FromHsl(h, s, against.Luminance > 0.18 ? 0 : 1, color.A);
+                return Mix(target, color, high);
+            }
+            return Rgba.Contrast(white, against) >= Rgba.Contrast(black, against) ? white : black;
         }
 
         // An optional +, - or * (a space after it is usual), then a number.

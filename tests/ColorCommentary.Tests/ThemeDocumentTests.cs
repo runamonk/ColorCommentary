@@ -110,4 +110,22 @@ public class ThemeDocumentTests
         Assert.True(ScopeSelector.Score("comment.line", scope) > ScopeSelector.Score("comment", scope));
         Assert.True(ScopeSelector.Score("comment", scope) > ScopeSelector.Score("source", scope));
     }
+
+    [Fact]
+    public void ARepeatedKeyKeepsItsLastValue()
+    {
+        using var t = new TestInstall();
+        t.Loose("User", "Dup.sublime-color-scheme", """{ "variables": { "x": "red", "x": "blue" }, "rules": [] }""");
+        var doc = ThemeDocument.Load(t.Install, "Dup.sublime-color-scheme");
+        Assert.Equal("blue", doc.Entries.Single(e => e.Key == "x").Expression);
+    }
+
+    [Fact]
+    public void PackagesLoadByNameWhetherBuiltInOrNot()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Z", ("Same.sublime-settings", "{}"));
+        t.Loose("A", "Same.sublime-settings", "{}");
+        Assert.Equal(["A", "Z"], t.Install.Named("Same.sublime-settings").Select(r => r.Package));
+    }
 }

@@ -118,7 +118,10 @@ public sealed class SublimeInstall
         void Zips(string folder, Origin origin)
         {
             if (!Directory.Exists(folder)) return;
-            foreach (var file in Directory.EnumerateFiles(folder, "*.sublime-package"))
+            string[] files;
+            try { files = Directory.GetFiles(folder, "*.sublime-package"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+            foreach (var file in files)
             {
                 var package = Path.GetFileNameWithoutExtension(file);
                 try
@@ -135,29 +138,27 @@ public sealed class SublimeInstall
         }
         Zips(Path.Combine(ProgramFolder, "Packages"), Origin.BuiltIn);
         Zips(Path.Combine(DataFolder, "Installed Packages"), Origin.Installed);
-        if (Directory.Exists(PackagesFolder))
-            foreach (var folder in Directory.EnumerateDirectories(PackagesFolder))
+        string[] folders = [];
+        try { if (Directory.Exists(PackagesFolder)) folders = Directory.GetDirectories(PackagesFolder); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (var folder in folders)
+        {
+            var package = Path.GetFileName(folder);
+            var origin = package.Equals("User", StringComparison.OrdinalIgnoreCase) ? Origin.User : Origin.Package;
+            try
             {
-                var package = Path.GetFileName(folder);
-                var origin = package.Equals("User", StringComparison.OrdinalIgnoreCase) ? Origin.User : Origin.Package;
-                try
+                foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
                 {
-                    foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-                    {
-                        var path = Path.GetRelativePath(folder, file).Replace('\\', '/');
-                        if (Wanted(path)) found[(package, path)] = new Resource(package, path, origin, file, false);
-                    }
+                    var path = Path.GetRelativePath(folder, file).Replace('\\', '/');
+                    if (Wanted(path)) found[(package, path)] = new Resource(package, path, origin, file, false);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
-        // Default first, then the rest of the built-ins, then everything else by name, then User.
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        // Default first, User last, every other package by name, built-in or not.
         return found.Values
-            .OrderBy(r => r.Package.Equals("Default", StringComparison.OrdinalIgnoreCase) ? 0 : r.Origin switch
-            {
-                Origin.BuiltIn => 1,
-                Origin.User => 3,
-                _ => 2
-            })
+            .OrderBy(r => r.Package.Equals("Default", StringComparison.OrdinalIgnoreCase) ? 0
+                : r.Package.Equals("User", StringComparison.OrdinalIgnoreCase) ? 2 : 1)
             .ThenBy(r => r.Package, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
             .ToList();

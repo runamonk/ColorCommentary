@@ -105,19 +105,19 @@ public class ThemeWriterTests
                 "hardware_acceleration": "none",
             }
             """);
-        ThemeWriter.SetSetting(path, "theme", "Mine.sublime-theme");
+        ThemeWriter.SetSetting(t.Install, path, "theme", "Mine.sublime-theme");
         var text = File.ReadAllText(path);
         Assert.Contains("// \"theme\": \"Old.sublime-theme\"", text);
         Assert.Contains("\"theme\": \"Mine.sublime-theme\"", text);
         Assert.Contains("\"hardware_acceleration\": \"none\"", text);
         Assert.Equal("Mine.sublime-theme", SublimeJson.ReadString(text, "theme"));
 
-        ThemeWriter.SetSetting(path, "color_scheme", "Night.sublime-color-scheme");
+        ThemeWriter.SetSetting(t.Install, path, "color_scheme", "Night.sublime-color-scheme");
         Assert.Equal("Night.sublime-color-scheme", SublimeJson.ReadString(File.ReadAllText(path), "color_scheme"));
         Assert.Contains("Dracula", File.ReadAllText(path + ".bak"));
 
         var fresh = t.User("New.sublime-settings");
-        ThemeWriter.SetSetting(fresh, "color_scheme", "X.sublime-color-scheme");
+        ThemeWriter.SetSetting(t.Install, fresh, "color_scheme", "X.sublime-color-scheme");
         Assert.Equal("X.sublime-color-scheme", SublimeJson.ReadString(File.ReadAllText(fresh), "color_scheme"));
     }
 
@@ -141,5 +141,114 @@ public class ThemeWriterTests
 
         ThemeWriter.Use(ThemeDocument.Load(t.Install, "Merge Dark.sublime-theme"));
         Assert.Equal("Merge Dark.sublime-theme", ThemeWriter.CurrentTheme(t.Install));
+    }
+
+    [Fact]
+    public void OnlyTheTopLevelSettingIsChanged()
+    {
+        using var t = new TestInstall();
+        var path = t.Loose("User", "Preferences.sublime-settings", """
+            /* an example: { } */
+            {
+                "url": "https://example.org",
+                "plugin": { "theme": "Plugin" },
+                "theme": "Old.sublime-theme",
+            }
+            """);
+        ThemeWriter.SetSetting(t.Install, path, "theme", "New.sublime-theme");
+        var text = File.ReadAllText(path);
+        Assert.Equal("New.sublime-theme", SublimeJson.ReadString(text, "theme"));
+        Assert.Contains("\"plugin\": { \"theme\": \"Plugin\" }", text);
+        Assert.Contains("/* an example: { } */", text);
+        Assert.DoesNotContain("Old.sublime-theme", text);
+
+        // Comments next to the value, and old Mac line endings, are left as they were.
+        File.WriteAllText(path, "{// note\r\"theme\": /* keep */ \"Old\"}");
+        ThemeWriter.SetSetting(t.Install, path, "theme", "New");
+        Assert.Equal("{// note\r\"theme\": /* keep */ \"New\"}", File.ReadAllText(path));
+
+        // A new file in a folder that isn't there yet.
+        ThemeWriter.SetSetting(t.Install, t.User("New/Preferences.sublime-settings"), "theme", "X");
+        Assert.Equal("X", SublimeJson.ReadString(File.ReadAllText(t.User("New/Preferences.sublime-settings")), "theme"));
+    }
+
+    [Fact]
+    public void NothingIsWrittenOutsideUser()
+    {
+        using var t = new TestInstall();
+        var elsewhere = t.Loose("Dracula", "Preferences.sublime-settings", """{ "theme": "x" }""");
+        Assert.Throws<IOException>(() => ThemeWriter.SetSetting(t.Install, elsewhere, "theme", "y"));
+        Assert.Contains("\"x\"", File.ReadAllText(elsewhere));
+    }
+
+    [Fact]
+    public void TextWithDoubleSpacesSurvivesASave()
+    {
+        using var t = new TestInstall();
+        t.Loose("User", "Mine.sublime-color-scheme", """
+            { "name": "A  B", "globals": { "background": "#111111" }, "rules": [] }
+            """);
+        var doc = ThemeDocument.Load(t.Install, "Mine.sublime-color-scheme");
+        doc.Entries.Single(e => e.Key == "background").Expression = "#222222";
+        var path = ThemeWriter.Save(doc);
+        var json = SublimeJson.ParseObject(File.ReadAllText(path));
+        Assert.Equal("A  B", json["name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ARuleIsSavedBackIntoItsOwnFile()
+    {
+        using var t = new TestInstall();
+        var a = t.Loose("User", "A/Mine.sublime-color-scheme", """{ "rules": [ { "scope": "a", "foreground": "#111111" } ] }""");
+        var b = t.Loose("User", "B/Mine.sublime-color-scheme", """{ "rules": [ { "scope": "b", "foreground": "#222222" } ] }""");
+        var doc = ThemeDocument.Load(t.Install, "Mine.sublime-color-scheme");
+        doc.Entries.Single(e => e.Expression == "#111111").Expression = "#AAAAAA";
+        doc.Entries.Single(e => e.Expression == "#222222").Expression = "#BBBBBB";
+        ThemeWriter.Save(doc);
+        Assert.Contains("#AAAAAA", File.ReadAllText(a));
+        Assert.Contains("#BBBBBB", File.ReadAllText(b));
+        Assert.DoesNotContain("#AAAAAA", File.ReadAllText(b));
+
+        // Changed on disk meanwhile: it says so rather than writing the wrong rule.
+        doc = ThemeDocument.Load(t.Install, "Mine.sublime-color-scheme");
+        File.WriteAllText(b, """{ "rules": [ { "scope": "new" }, { "scope": "b", "foreground": "#BBBBBB" } ] }""");
+        doc.Entries.Single(e => e.Expression == "#BBBBBB").Expression = "#CCCCCC";
+        Assert.Throws<IOException>(() => ThemeWriter.Save(doc));
+
+        // Swapped round on disk: same count, but it still notices.
+        File.WriteAllText(a, """{ "rules": [ { "scope": "a", "foreground": "#AAAAAA" }, { "scope": "a2", "foreground": "#999999" } ] }""");
+        doc = ThemeDocument.Load(t.Install, "Mine.sublime-color-scheme");
+        File.WriteAllText(a, """{ "rules": [ { "scope": "a2", "foreground": "#999999" }, { "scope": "a", "foreground": "#AAAAAA" } ] }""");
+        doc.Entries.Single(e => e.Expression == "#AAAAAA").Expression = "#DDDDDD";
+        Assert.Throws<IOException>(() => ThemeWriter.Save(doc));
+    }
+
+    [Fact]
+    public void SaveAsNeverReplacesAFileThatAppeared()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", Theme));
+        var doc = ThemeDocument.Load(t.Install, "Merge Dark.sublime-theme");
+        _ = t.Install.Resources;
+        var mine = t.User("Mine.sublime-theme");
+        Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+        File.WriteAllText(mine, "{}");
+        Assert.Throws<IOException>(() => ThemeWriter.SaveAs(doc, "Mine"));
+        Assert.Equal("{}", File.ReadAllText(mine));
+    }
+
+    [Fact]
+    public void ACopyOfYourOwnThemeKeepsItsNonColorVariables()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", Theme));
+        t.Loose("User", "Mine.sublime-theme", """
+            { "extends": "Merge Dark.sublime-theme", "variables": { "padding": 4, "font": { "face": "X" }, "header_bg": "#123456" }, "rules": [] }
+            """);
+        var doc = ThemeDocument.Load(t.Install, "Mine.sublime-theme");
+        var copy = ThemeWriter.SaveAs(doc, "Mine Too");
+        var json = SublimeJson.ParseObject(File.ReadAllText(t.User(copy)));
+        Assert.Equal(4, json["variables"]!["padding"]!.GetValue<int>());
+        Assert.Equal("X", json["variables"]!["font"]!["face"]!.GetValue<string>());
     }
 }

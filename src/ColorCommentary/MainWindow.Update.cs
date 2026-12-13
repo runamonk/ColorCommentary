@@ -99,6 +99,12 @@ public partial class MainWindow
             // The updater runs from temp so nothing in the app folder is in use while it installs.
             var copy = Path.Combine(UpdateFolder, UpdaterName);
             File.Copy(updater, copy, true);
+            // Edits made while it downloaded would be lost, so it waits for the next check.
+            if (_open.Values.Any(d => d.Changed))
+            {
+                if (!automatic) Log($"Version {latest} is downloaded. Save or revert your changes, then check again to install it.");
+                return;
+            }
             Process.Start(new ProcessStartInfo(copy)
             {
                 ArgumentList = { "--pid", Environment.ProcessId.ToString(), "--zip", zip,
