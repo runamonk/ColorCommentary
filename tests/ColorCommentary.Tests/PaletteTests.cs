@@ -6,11 +6,16 @@ namespace ColorCommentary.Tests;
 public class PaletteTests
 {
     private const string Empty = """{ "variables": {}, "rules": [] }""";
+    // The variables of Merge's own themes that the templates build on.
+    private const string MergeParent = """
+        { "variables": { "header_bg": "#303030", "tab_bar_bg": "var(header_bg)", "file_header_bg": "#404040",
+          "side_bar_container_bg": "#353535", "label_color": "#dddddd" }, "rules": [] }
+        """;
 
     private static TestInstall WithBuiltIns(SublimeProduct product)
     {
         var t = new TestInstall(product);
-        if (product == SublimeProduct.Merge) t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", Empty), ("Merge.sublime-theme", Empty));
+        if (product == SublimeProduct.Merge) t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", MergeParent), ("Merge.sublime-theme", MergeParent));
         else t.BuiltIn("Theme - Default", ("Default Dark.sublime-theme", Empty), ("Default.sublime-theme", Empty));
         return t;
     }
@@ -47,6 +52,40 @@ public class PaletteTests
                     $"{palette.Name}: {entry.Key} = {entry.Expression}: {error}");
             Assert.Equal(palette.Colors["base00"], scheme.Global("background")!.Value.ToHex(), ignoreCase: true);
         }
+    }
+
+    // Code stays readable on the background and on diff lines, with Merge's foreground_adjust applied there,
+    // and deleted lines look red. Rosé Pine has no green, so its additions are its own blue-green.
+    [Fact]
+    public void EveryPaletteReadsWell()
+    {
+        using var t = WithBuiltIns(SublimeProduct.Merge);
+        var problems = new List<string>();
+        foreach (var palette in Palette.Parse(PaletteStore.Shipped()))
+        {
+            var scheme = ThemeDocument.Load(t.Install, PaletteThemes.Create(t.Install, palette, palette.Name).Scheme);
+            var background = scheme.Global("background")!.Value;
+            var rules = scheme.ResolvedRules();
+            var lines = rules.Where(r => r.Scope is "diff.deleted" or "diff.deleted.char" or "diff.inserted" or "diff.inserted.char")
+                .Select(r => (r.Scope, Background: r.Background!.Value.Over(background))).ToList();
+            var deleted = lines.Single(l => l.Scope == "diff.deleted").Background.ToHsl().H;
+            if (deleted is > 40 and < 320) problems.Add($"{palette.Name}: deleted lines aren't red ({deleted:0}°)");
+            foreach (var rule in rules.Where(r => r.Foreground != null && r.Background == null))
+            {
+                var color = rule.Foreground!.Value.Over(background);
+                var least = rule.Scope.StartsWith("comment") ? 3.7 : 3.9;
+                if (Rgba.Contrast(color, background) < least) problems.Add($"{palette.Name}: {rule.Scope} on the background");
+                var (h, s, l) = color.ToHsl();
+                foreach (var (scope, under) in lines)
+                {
+                    var step = scope.EndsWith(".char") ? 0.12 : 0.08;
+                    var adjusted = Rgba.FromHsl(h, s, l + (palette.Dark ? step : -step));
+                    if (Rgba.Contrast(adjusted, under) < (scope.EndsWith(".char") ? 2.5 : 3))
+                        problems.Add($"{palette.Name}: {rule.Scope} on {scope}");
+                }
+            }
+        }
+        Assert.Empty(problems);
     }
 
     [Fact]

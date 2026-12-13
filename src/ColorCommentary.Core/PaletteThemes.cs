@@ -37,8 +37,28 @@ public static class PaletteThemes
         var scheme = Template("color-scheme.json", palette);
         scheme["name"] = name;
         scheme["author"] = palette.Author;
+        // Base16 doesn't promise base08 is red or base0B green (Tokyo Night's base08 is lavender),
+        // so diffs use whichever accent really is.
+        var variables = (JsonObject)scheme["variables"]!;
+        variables["diff_red"] = $"var({Nearest(palette, 0, "base08")})";
+        variables["diff_green"] = $"var({Nearest(palette, 120, "base0B")})";
+        variables["diff_blue"] = $"var({Nearest(palette, 215, "base0D")})";
+        variables["diff_purple"] = $"var({Nearest(palette, 280, "base0E")})";
+        // Text on a diff line is nudged away from the background, as Sublime's own schemes do.
+        foreach (var rule in ((JsonArray)scheme["rules"]!).OfType<JsonObject>().Where(r => r.ContainsKey("foreground_adjust")))
+        {
+            // The stronger highlight on changed characters needs a bigger nudge.
+            var step = rule["scope"]!.GetValue<string>().Contains(".char") ? 12 : 8;
+            rule["foreground_adjust"] = palette.Dark ? $"l(+ {step}%)" : $"l(- {step}%)";
+        }
         JsonObject theme;
-        if (install.Product == SublimeProduct.Merge) theme = Template(palette.Dark ? "merge-dark-theme.json" : "merge-light-theme.json", palette);
+        if (install.Product == SublimeProduct.Merge)
+        {
+            theme = Template(palette.Dark ? "merge-dark-theme.json" : "merge-light-theme.json", palette);
+            var own = (JsonObject)theme["variables"]!;
+            own["red"] = $"var({Nearest(palette, 0, "base08")})";
+            own["green"] = $"var({Nearest(palette, 120, "base0B")})";
+        }
         else
         {
             theme = Template("text-theme.json", palette);
@@ -62,6 +82,24 @@ public static class PaletteThemes
         ThemeWriter.SetSetting(install, preferences, "theme", made.Theme);
         if (install.Product == SublimeProduct.Text) ThemeWriter.SetSetting(install, preferences, "color_scheme", made.Scheme);
         install.Refresh();
+    }
+
+    // The accent whose hue is closest to this one: the usual slot when it's near enough, else the best within 45°.
+    internal static string Nearest(Palette palette, double hue, string usual)
+    {
+        static double Distance(double a, double b)
+        {
+            var d = Math.Abs(a - b) % 360;
+            return d > 180 ? 360 - d : d;
+        }
+        double? Off(string key)
+        {
+            var (h, s, l) = ColorExpression.TryEvaluate(palette.Colors[key], _ => null, out var c, out _) ? c.ToHsl() : (0, 0, 0);
+            return s >= 0.25 && l is >= 0.15 and <= 0.9 ? Distance(h, hue) : null;
+        }
+        if (Off(usual) <= 30) return usual;
+        var best = Palette.Keys.Skip(8).Select(k => (Key: k, Off: Off(k))).Where(k => k.Off <= 45).OrderBy(k => k.Off).FirstOrDefault();
+        return best.Key ?? usual;
     }
 
     private static JsonObject Template(string file, Palette palette)

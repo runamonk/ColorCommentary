@@ -35,7 +35,30 @@
 		"toggle_button_bg-details": "var(base03)",
 		"highlighted_button_light_bg": "color(var(base0B) blend(var(base00) 60%))",
 		"highlighted_button_dark_bg": "color(var(base0B) blend(var(base00) 50%))",
-		"repository_tab_bar_bg": "var(dark_gray)"
+		// Unselected repository tabs sit well below the selected one, which takes header_bg.
+		"repository_tab_bar_bg": "color(var(base00) blend(black 50%))",
+
+		// Labels on tabs you're not on: quieter, but still readable.
+		"tab_label_selected": "color(var(label_color) min-contrast(var(header_bg) 4.5))",
+		"tab_label_dim": "color(var(base04) min-contrast(var(repository_tab_bar_bg) 3.5))",
+		"details_tab_label_dim": "color(var(base04) min-contrast(var(tab_bar_bg) 3.5))",
+
+		// Text that has to stay readable whatever the palette.
+		"author_fg": "color(var(base04) min-contrast(var(base00) 4.5))",
+		"file_badge_modified_fg": "color(var(base0D) min-contrast(var(file_header_bg) 4.5))",
+		"button_bg": "var(base02)",
+		"button_fg": "color(var(base06) min-contrast(var(base00) 6))",
+		"toggle_button_fg": "color(var(base05) min-contrast(var(toggle_button_bg) 4.5))"
 	},
-	"rules": []
+	"rules":
+	[
+		// Tabs: the others step back, the one you're on stands out. General rules first; the selected ones win.
+		{ "class": "tab_label", "fg": "var(tab_label_dim)" },
+		{ "class": "tab_label", "parents": [{ "class": "tab_control", "attributes": ["selected"] }], "fg": "var(tab_label_selected)", "font.bold": true },
+		// The selected repository tab gets an accent wash and accent edges.
+		{ "class": "tab_control", "attributes": ["selected"], "layer2.tint": "var(blue)", "layer2.opacity": 0.12,
+		  "layer3.tint": "var(blue)", "layer3.opacity": 0.9 },
+		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }], "fg": "var(details_tab_label_dim)" },
+		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }, { "class": "tab", "attributes": ["selected"] }], "fg": "var(tab_button_fg)", "font.bold": true }
+	]
 }
