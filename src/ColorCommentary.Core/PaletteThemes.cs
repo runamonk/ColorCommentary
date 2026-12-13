@@ -13,9 +13,11 @@ public static class PaletteThemes
         install.Product == SublimeProduct.Merge ? [.. ThemeWriter.MergeAreas, "Widget"] : ["Widget"];
 
     // Null when the name will do for every file it makes, else why not. Nothing that exists is ever written over,
-    // since Sublime would merge a same-named file in User into someone's own theme.
+    // since Sublime would merge a same-named file in User into someone's own theme; the one exception is a pair
+    // this app made, which is replaced in place.
     public static string? Problem(SublimeInstall install, string name)
     {
+        if (Replaceable(install, name)) return null;
         if ((ThemeWriter.Problem(install, ThemeKind.UiTheme, name) ?? ThemeWriter.Problem(install, ThemeKind.ColorScheme, name)) is { } problem)
             return problem;
         name = name.Trim();
@@ -26,6 +28,26 @@ public static class PaletteThemes
                 return $"{install.Name} already has settings for a theme called {name}.";
         }
         return null;
+    }
+
+    // A theme and scheme this app made earlier: both in User and nowhere else, both still holding base00-base0F,
+    // and their settings files only in User too. Remaking it updates it to the current templates.
+    public static bool Replaceable(SublimeInstall install, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        foreach (var file in new[] { name + ".sublime-theme", name + ".sublime-color-scheme" })
+        {
+            var found = install.Named(file);
+            if (found is not [{ Origin: Origin.User } only]) return false;
+            try
+            {
+                if (SublimeJson.ParseObject(only.ReadText())["variables"] is not JsonObject variables || !Palette.Keys.All(variables.ContainsKey))
+                    return false;
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { return false; }
+        }
+        return Areas(install).All(area => install.Named($"{area} - {name}.sublime-settings").All(r => r.Origin == Origin.User));
     }
 
     public static Made Create(SublimeInstall install, Palette palette, string name)

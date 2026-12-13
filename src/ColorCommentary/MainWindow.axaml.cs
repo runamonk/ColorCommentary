@@ -438,11 +438,20 @@ public partial class MainWindow : Window
         if (_install is not { } install) return;
         var choice = await PaletteDialog.Ask(this, install, _palettes);
         if (choice == null) return;
+        // Replacing one this app made: unsaved edits to it would be lost, and an open copy would be stale.
+        var files = new[] { choice.Name + ".sublime-theme", choice.Name + ".sublime-color-scheme" };
+        if (files.Any(f => _open.TryGetValue(OpenKey(f), out var doc) && doc.Changed))
+        {
+            Log($"Save or revert your changes to {choice.Name} first.");
+            return;
+        }
+        foreach (var file in files) _open.Remove(OpenKey(file));
         try
         {
             var made = PaletteThemes.Create(install, choice.Palette, choice.Name);
             if (choice.Use) PaletteThemes.Use(install, made);
             Log(choice.Use ? $"Made {choice.Name} and switched {install.Name} to it." : $"Made {choice.Name}. Use it to switch {install.Name} to it.");
+            if (choice.Replacing) Log($"Replaced the {choice.Name} made before; the old files are kept as .bak.");
             FillThemes(Kind == ThemeKind.UiTheme ? made.Theme : made.Scheme);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
