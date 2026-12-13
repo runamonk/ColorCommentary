@@ -1,0 +1,579 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Threading;
+using ColorCommentary.Core;
+
+namespace ColorCommentary;
+
+public partial class MainWindow : Window
+{
+    private static string SettingsPath => Path.Combine(Program.DataFolder, "settings.json");
+    private static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
+
+    private readonly ThemeCatalog _themes = new(Program.DataFolder);
+    private readonly Dictionary<SublimeProduct, SublimeInstall?> _installs = [];
+    // Documents with unsaved edits stay here while you look at others, keyed by program and file name.
+    private readonly Dictionary<string, ThemeDocument> _open = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Row> _rows = [];
+    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private CommentarySettings _settings = CommentarySettings.Read(SettingsPath);
+    private SublimeInstall? _install;
+    private ThemeDocument? _doc;
+    // The color scheme a UI theme is previewed with.
+    private ThemeDocument? _scheme;
+    private bool _filling;
+    private bool _quitting;
+
+    private sealed record Row(Entry Entry, Button Pick, Border Swatch, TextBlock Label, TextBox Box, Button Revert);
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        try { _themes.Reload(_settings.ColorTheme); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        { Log("Couldn't read themes.json, so the built-in themes are used: " + e.Message); }
+        Opened += (_, _) => AppThemes.ApplyTitleBar(this, _themes.Resolve(_settings));
+        Closing += OnClosing;
+        _refresh.Tick += (_, _) =>
+        {
+            _refresh.Stop();
+            RefreshColors();
+        };
+        ProductBox.SelectionChanged += (_, _) => { if (!_filling) ShowProduct(); };
+        KindBox.SelectionChanged += (_, _) =>
+        {
+            if (_filling) return;
+            Save(_settings with { LastWasScheme = KindBox.SelectedIndex == 1 });
+            FillThemes(null);
+        };
+        ThemeBox.SelectionChanged += (_, _) => { if (!_filling && ThemeBox.SelectedItem is ComboBoxItem { Tag: string file }) Open(file); };
+        SchemeBox.SelectionChanged += (_, _) =>
+        {
+            if (_filling || SchemeBox.SelectedItem is not ComboBoxItem { Tag: string file } || _install == null) return;
+            _scheme = Document(file);
+            RefreshColors();
+        };
+        FilterBox.TextChanged += (_, _) => BuildRows();
+        ChangedOnly.IsCheckedChanged += (_, _) => BuildRows();
+        OwnOnly.IsCheckedChanged += (_, _) => BuildRows();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.F5) Reload();
+            else if (e.Key == Avalonia.Input.Key.S && e.KeyModifiers == KeyModifiers.Control && SaveButton.IsEnabled) Save_Click(null, new RoutedEventArgs());
+            else if (e.Key == Avalonia.Input.Key.F && e.KeyModifiers == KeyModifiers.Control) FilterBox.Focus();
+        };
+        ApplyTheme();
+        FindInstalls();
+        InitializeAppUpdates();
+    }
+
+    private void FindInstalls()
+    {
+        _installs[SublimeProduct.Merge] = SublimeInstall.Find(SublimeProduct.Merge, _settings.MergeFolder);
+        _installs[SublimeProduct.Text] = SublimeInstall.Find(SublimeProduct.Text, _settings.TextFolder);
+        _filling = true;
+        ProductBox.Items.Clear();
+        foreach (var product in new[] { SublimeProduct.Merge, SublimeProduct.Text })
+        {
+            var found = _installs[product] != null;
+            var name = product == SublimeProduct.Merge ? "Sublime Merge" : "Sublime Text";
+            ProductBox.Items.Add(new ComboBoxItem { Content = found ? name : name + " (not found)", Tag = product, IsEnabled = found });
+        }
+        var last = Enum.TryParse<SublimeProduct>(_settings.LastProduct, out var p) ? p : SublimeProduct.Merge;
+        if (_installs[last] == null) last = _installs[SublimeProduct.Merge] != null ? SublimeProduct.Merge : SublimeProduct.Text;
+        ProductBox.SelectedIndex = last == SublimeProduct.Merge ? 0 : 1;
+        KindBox.SelectedIndex = _settings.LastWasScheme ? 1 : 0;
+        _filling = false;
+        ShowProduct();
+    }
+
+    private void ShowProduct()
+    {
+        var product = ProductBox.SelectedItem is ComboBoxItem { Tag: SublimeProduct p } ? p : SublimeProduct.Merge;
+        _install = _installs.GetValueOrDefault(product);
+        if (_install == null)
+        {
+            ClearDocument("Neither Sublime Merge nor Sublime Text was found. Point to them in Settings.");
+            return;
+        }
+        Save(_settings with { LastProduct = product.ToString() });
+        FillThemes(null);
+    }
+
+    private ThemeKind Kind => KindBox.SelectedIndex == 1 ? ThemeKind.ColorScheme : ThemeKind.UiTheme;
+
+    private string OpenKey(string fileName) => $"{_install?.Product}|{fileName}";
+
+    private IEnumerable<string> Files(ThemeKind kind)
+    {
+        var extension = ThemeWriter.Extension(kind);
+        return _install!.Resources.Select(r => r.Name).Where(n => n.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    // Fills the theme list and opens one: the one asked for, else the one in use.
+    private void FillThemes(string? select)
+    {
+        if (_install == null) return;
+        var current = ThemeWriter.CurrentTheme(_install);
+        var inUse = Kind == ThemeKind.UiTheme ? current : ThemeWriter.SchemeFor(_install, current);
+        select ??= inUse;
+        _filling = true;
+        ThemeBox.Items.Clear();
+        foreach (var file in Files(Kind))
+            ThemeBox.Items.Add(new ComboBoxItem { Content = ThemeLabel(file, inUse), Tag = file });
+        var item = ThemeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => string.Equals((string)i.Tag!, select, StringComparison.OrdinalIgnoreCase))
+            ?? ThemeBox.Items.OfType<ComboBoxItem>().FirstOrDefault();
+        ThemeBox.SelectedItem = item;
+        _filling = false;
+        if (item?.Tag is string chosen) Open(chosen);
+        else ClearDocument($"{_install.Name} has no {(Kind == ThemeKind.UiTheme ? "UI themes" : "color schemes")}.");
+    }
+
+    // Marks the one in use, your own, and ones with unsaved changes.
+    private string ThemeLabel(string file, string? inUse)
+    {
+        var label = Path.GetFileNameWithoutExtension(file);
+        var notes = new List<string>();
+        if (string.Equals(file, inUse, StringComparison.OrdinalIgnoreCase)) notes.Add("in use");
+        if (_install!.Named(file) is { Count: > 0 } sources && sources.All(s => s.Origin == Origin.User)) notes.Add("yours");
+        if (_open.TryGetValue(OpenKey(file), out var open) && open.Changed) notes.Add("unsaved");
+        return notes.Count == 0 ? label : $"{label}   ({string.Join(", ", notes)})";
+    }
+
+    // An open document keeps its edits; otherwise it's read fresh.
+    private ThemeDocument? Document(string file)
+    {
+        if (_open.TryGetValue(OpenKey(file), out var open)) return open;
+        try
+        {
+            var document = ThemeDocument.Load(_install!, file);
+            _open[OpenKey(file)] = document;
+            return document;
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Log($"Couldn't read {file}: {e.Message}");
+            return null;
+        }
+    }
+
+    private void Open(string file)
+    {
+        // Unchanged documents needn't be kept.
+        foreach (var key in _open.Where(o => !o.Value.Changed).Select(o => o.Key).ToList()) _open.Remove(key);
+        _doc = Document(file);
+        if (_doc == null)
+        {
+            ClearDocument($"Couldn't read {file}.");
+            return;
+        }
+        SchemeRow.IsVisible = _doc.Kind == ThemeKind.UiTheme;
+        OwnOnly.IsVisible = _doc.Extends != null;
+        if (_doc.Kind == ThemeKind.UiTheme) FillSchemes();
+        else _scheme = null;
+        AboutText.Text = About(_doc);
+        BuildRows();
+    }
+
+    private void FillSchemes()
+    {
+        var schemes = Files(ThemeKind.ColorScheme).ToList();
+        var pick = ThemeWriter.SchemeFor(_install!, _doc!.FileName)
+            ?? schemes.FirstOrDefault(s => s.StartsWith("Mariana", StringComparison.OrdinalIgnoreCase)) ?? schemes.FirstOrDefault();
+        _filling = true;
+        SchemeBox.Items.Clear();
+        foreach (var scheme in schemes) SchemeBox.Items.Add(new ComboBoxItem { Content = Path.GetFileNameWithoutExtension(scheme), Tag = scheme });
+        SchemeBox.SelectedItem = SchemeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag! == pick);
+        _filling = false;
+        _scheme = pick == null ? null : Document(pick);
+    }
+
+    private static string About(ThemeDocument doc)
+    {
+        var where = string.Join(", then ", doc.Sources.Select(s => s.Origin switch
+        {
+            Origin.User => "your User folder",
+            Origin.BuiltIn => $"built in ({s.Package})",
+            _ => $"the {s.Package} package"
+        }));
+        var extends = doc.Extends == null ? "" : $" It builds on {Path.GetFileNameWithoutExtension(doc.Extends)}; dimmed names come from there.";
+        var saving = doc.IsYours ? " Save writes your changes into it." : " It isn't yours, so Save as makes your own copy in the User folder.";
+        return $"From {where}.{extends}{saving}";
+    }
+
+    private void ClearDocument(string message)
+    {
+        _doc = null;
+        _scheme = null;
+        _rows.Clear();
+        RowsPanel.Children.Clear();
+        AboutText.Text = message;
+        PreviewHost.Child = null;
+        UpdateButtons();
+    }
+
+    private void BuildRows()
+    {
+        _rows.Clear();
+        RowsPanel.Children.Clear();
+        if (_doc == null) return;
+        var filter = FilterBox.Text?.Trim() ?? "";
+        Section? section = null;
+        foreach (var entry in _doc.Entries)
+        {
+            if (ChangedOnly.IsChecked == true && !entry.Changed) continue;
+            if (OwnOnly.IsChecked == true && entry.Inherited && !entry.Changed) continue;
+            if (filter.Length > 0 && !entry.Label.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
+                !entry.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) && !entry.Expression.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (entry.Section != section)
+            {
+                section = entry.Section;
+                RowsPanel.Children.Add(new TextBlock
+                {
+                    Text = section switch { Section.Globals => "GLOBALS", Section.Rules => "RULES", _ => "VARIABLES" },
+                    FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(2, RowsPanel.Children.Count == 0 ? 4 : 16, 0, 6)
+                });
+            }
+            RowsPanel.Children.Add(BuildRow(entry));
+        }
+        if (_rows.Count == 0)
+            RowsPanel.Children.Add(new TextBlock { Text = "Nothing matches.", Opacity = 0.65, Margin = new Thickness(2, 8) });
+        RefreshColors();
+    }
+
+    private Grid BuildRow(Entry entry)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("34,200,*,30"), Margin = new Thickness(0, 2) };
+        var swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1) };
+        swatch.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
+        // Fonts, options and half-expressions get no swatch.
+        var pick = new Button { Classes = { "quiet" }, Padding = new Thickness(3), Content = swatch, IsVisible = entry.IsColor,
+            VerticalAlignment = VerticalAlignment.Center };
+        Avalonia.Automation.AutomationProperties.SetName(pick, "Pick a color for " + entry.Key);
+        var label = new TextBlock
+        {
+            Text = entry.Section == Section.Rules ? $"{entry.Label}  ·  {entry.Key}" : entry.Key,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 8, 0),
+            Opacity = entry.Inherited ? 0.6 : 1,
+        };
+        ToolTip.SetTip(label, entry.Section == Section.Rules
+            ? $"{entry.Label}\nScope: {((System.Text.Json.Nodes.JsonObject)_doc!.Rules[entry.Rule]!)["scope"]}\n{entry.Key}"
+            : entry.Inherited ? $"{entry.Key}\nFrom {Path.GetFileNameWithoutExtension(_doc!.Extends)}" : entry.Key);
+        var box = new TextBox { Text = entry.Expression, FontFamily = Mono, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 4) };
+        Avalonia.Automation.AutomationProperties.SetName(box, entry.Key);
+        var revert = new Button { Content = "↺", Classes = { "quiet" }, Padding = new Thickness(6, 2), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(revert, "Back to " + entry.Original);
+        box.TextChanged += (_, _) =>
+        {
+            if (box.Text == entry.Expression) return;
+            entry.Expression = box.Text ?? "";
+            _refresh.Stop();
+            _refresh.Start();
+        };
+        revert.Click += (_, _) => box.Text = entry.Original;
+        pick.Click += (_, _) => ShowPicker(entry, pick, box);
+        Grid.SetColumn(label, 1);
+        Grid.SetColumn(box, 2);
+        Grid.SetColumn(revert, 3);
+        grid.Children.Add(pick);
+        grid.Children.Add(label);
+        grid.Children.Add(box);
+        grid.Children.Add(revert);
+        _rows.Add(new Row(entry, pick, swatch, label, box, revert));
+        return grid;
+    }
+
+    private void ShowPicker(Entry entry, Button pick, TextBox box)
+    {
+        var start = _doc!.TryColor(entry.Expression, out var current, out _) ? current : new Rgba(128, 128, 128);
+        var view = new ColorView
+        {
+            Color = ToColor(start), IsAlphaEnabled = true, IsColorPaletteVisible = false, Width = 360, Height = 420,
+        };
+        view.ColorChanged += (_, e) => box.Text = new Rgba(e.NewColor.R, e.NewColor.G, e.NewColor.B, e.NewColor.A / 255.0).ToHex();
+        var note = new TextBlock
+        {
+            Text = "Picking a color replaces the expression with that color. ↺ puts the old one back.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7, MaxWidth = 360, Margin = new Thickness(0, 8, 0, 0)
+        };
+        var flyout = new Flyout { Content = new StackPanel { Children = { view, note } }, Placement = PlacementMode.RightEdgeAlignedTop };
+        flyout.ShowAt(pick);
+    }
+
+    internal static Color ToColor(Rgba c)
+    {
+        c = c.Clamped;
+        return Color.FromArgb((byte)Math.Round(c.A * 255), (byte)Math.Round(c.R), (byte)Math.Round(c.G), (byte)Math.Round(c.B));
+    }
+
+    // Works every swatch out again (one edit can change many through var()) and redraws the preview.
+    private void RefreshColors()
+    {
+        if (_doc == null) return;
+        if (_doc.Kind == ThemeKind.UiTheme) _doc.SchemeValues = _scheme?.ThemeValues() ?? new Dictionary<string, string>();
+        foreach (var row in _rows)
+        {
+            var entry = row.Entry;
+            if (_doc.TryColor(entry.Expression, out var color, out var error))
+            {
+                row.Swatch.Background = new SolidColorBrush(ToColor(color));
+                row.Box.ClearValue(TextBox.BorderBrushProperty);
+                ToolTip.SetTip(row.Box, color.ToHex());
+            }
+            else
+            {
+                row.Swatch.Background = null;
+                // Fonts and half-expressions aren't colors, and needn't be.
+                if (entry.IsColor) row.Box.Bind(TextBox.BorderBrushProperty, new DynamicResourceExtension("AppErrorBrush"));
+                else row.Box.ClearValue(TextBox.BorderBrushProperty);
+                ToolTip.SetTip(row.Box, entry.IsColor ? error : "Not a color");
+            }
+            row.Revert.IsVisible = entry.Changed;
+            row.Label.FontWeight = entry.Changed ? FontWeight.SemiBold : FontWeight.Normal;
+        }
+        UpdateButtons();
+        UpdateThemeLabel();
+        DrawPreview();
+    }
+
+    private void UpdateThemeLabel()
+    {
+        if (_doc == null || ThemeBox.SelectedItem is not ComboBoxItem item) return;
+        var current = ThemeWriter.CurrentTheme(_install!);
+        var label = ThemeLabel(_doc.FileName, _doc.Kind == ThemeKind.UiTheme ? current : ThemeWriter.SchemeFor(_install!, current));
+        if (!Equals(item.Content, label)) item.Content = label;
+    }
+
+    private void DrawPreview()
+    {
+        if (_doc == null || _install == null) return;
+        try { PreviewHost.Child = Preview.Build(_doc, _scheme, _install.Product); }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
+        { PreviewHost.Child = new TextBlock { Text = "The preview couldn't be drawn: " + e.Message, Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap }; }
+    }
+
+    private bool InUse()
+    {
+        if (_doc == null || _install == null) return false;
+        var current = ThemeWriter.CurrentTheme(_install);
+        var inUse = _doc.Kind == ThemeKind.UiTheme ? current : ThemeWriter.SchemeFor(_install, current);
+        return string.Equals(inUse, _doc.FileName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void UpdateButtons()
+    {
+        var doc = _doc;
+        RevertButton.IsEnabled = doc?.Changed == true;
+        SaveAsButton.IsEnabled = doc != null;
+        SaveButton.IsEnabled = doc is { Changed: true, IsYours: true };
+        ToolTip.SetTip(SaveButton, doc?.IsYours == false
+            ? "Built-in and installed themes aren't changed in place; Save as makes your own copy."
+            : "Save your changes into this theme (Ctrl+S)");
+        var inUse = InUse();
+        UseButton.IsEnabled = doc is { Changed: false } && !inUse;
+        ToolTip.SetTip(UseButton, doc?.Changed == true ? "Save first; the program uses what's saved."
+            : inUse ? $"{_install?.Name} is already using it."
+            : doc?.Kind == ThemeKind.ColorScheme && _install?.Product == SublimeProduct.Merge
+                ? "Switch Sublime Merge to this color scheme, for the theme it's using."
+                : $"Switch {_install?.Name} to it.");
+    }
+
+    private void Revert_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_doc == null) return;
+        foreach (var entry in _doc.Entries) entry.Expression = entry.Original;
+        BuildRows();
+    }
+
+    private void Save_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_doc is not { IsYours: true, Changed: true } doc) return;
+        try
+        {
+            var path = ThemeWriter.Save(doc);
+            _open.Remove(OpenKey(doc.FileName));
+            Log($"Saved into {path}.{(InUse() ? $" {_install!.Name} picks it up straight away." : "")}");
+            FillThemes(doc.FileName);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        { Log("Couldn't save: " + error.Message); }
+    }
+
+    private async void SaveAs_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_doc is not { } doc || _install is not { } install) return;
+        var kind = doc.Kind == ThemeKind.UiTheme ? "UI theme" : "color scheme";
+        var suggestion = doc.DisplayName + " Custom";
+        for (var n = 2; ThemeWriter.Problem(install, doc.Kind, suggestion) != null && n < 100; n++) suggestion = $"{doc.DisplayName} Custom {n}";
+        var name = await PromptDialog.AskName(this, "Save as", $"A name for your {kind}. It's saved in {install.UserFolder}.",
+            suggestion, n => ThemeWriter.Problem(install, doc.Kind, n));
+        if (name == null) return;
+        try
+        {
+            var file = ThemeWriter.SaveAs(doc, name);
+            // The edits now live in the new one; the original goes back to how it was.
+            _open.Remove(OpenKey(doc.FileName));
+            Log($"Saved {name}. Use it to switch {install.Name} to it.");
+            FillThemes(file);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        { Log("Couldn't save: " + error.Message); }
+    }
+
+    private void Use_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_doc is not { Changed: false } doc) return;
+        try
+        {
+            ThemeWriter.Use(doc);
+            Log($"{_install!.Name} now uses {doc.DisplayName}.");
+            FillThemes(doc.FileName);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        { Log("Couldn't switch: " + error.Message); }
+    }
+
+    // F5: reads the program's files again, keeping unsaved edits.
+    private void Reload()
+    {
+        foreach (var install in _installs.Values) install?.Refresh();
+        foreach (var key in _open.Where(o => !o.Value.Changed).Select(o => o.Key).ToList()) _open.Remove(key);
+        FillThemes(_doc?.FileName);
+        Log("Read the themes again.");
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        var unsaved = _open.Values.Where(d => d.Changed).Select(d => d.DisplayName).ToList();
+        if (_quitting || unsaved.Count == 0) return;
+        e.Cancel = true;
+        if (await PromptDialog.Confirm(this, "Unsaved changes", $"Throw away your changes to {string.Join(", ", unsaved)}?", "Throw them away"))
+        {
+            _quitting = true;
+            Close();
+        }
+    }
+
+    // For the updater: closes without asking. Unsaved edits would be lost, so it only runs when nothing's unsaved.
+    private void Quit()
+    {
+        _quitting = true;
+        _appUpdateTimer.Stop();
+        Close();
+    }
+
+    private void Log(string text) => StatusText.Text = text;
+
+    private void Save(CommentarySettings settings)
+    {
+        _settings = settings;
+        try { _settings.Save(SettingsPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("Couldn't save settings: " + e.Message); }
+    }
+
+    private async void Settings_Click(object? sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsDialog(_settings, AppVersion, CheckNow);
+        dialog.Opened += (_, _) => AppThemes.ApplyTitleBar(dialog, _themes.Resolve(_settings));
+        if (await dialog.ShowDialog<SettingsDialog.Result?>(this) is not { } result) return;
+        var moved = result.MergeFolder != _settings.MergeFolder || result.TextFolder != _settings.TextFolder;
+        Save(_settings with { MergeFolder = result.MergeFolder, TextFolder = result.TextFolder, AutoUpdateApp = result.AutoUpdate });
+        if (!moved) return;
+        _open.Clear();
+        FindInstalls();
+    }
+
+    private void Theme_Click(object? sender, RoutedEventArgs e)
+    {
+        var active = _themes.Resolve(_settings);
+        var menu = new MenuFlyout { Placement = PlacementMode.Top };
+        // Disabled so it can't be picked, but in the theme's text color rather than the dim disabled one.
+        var heading = new TextBlock { Text = "APPEARANCE" };
+        heading.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AppTextBrush"));
+        menu.Items.Add(new MenuItem { Header = heading, IsEnabled = false });
+        foreach (var theme in _themes.Themes.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), Width = 230 };
+            row.Children.Add(new TextBlock { Text = theme.Name == active.Name ? "●" : "○", Foreground = new SolidColorBrush(Color.Parse(theme.Accent)) });
+            var label = new TextBlock { Text = theme.Name };
+            Grid.SetColumn(label, 1);
+            row.Children.Add(label);
+            var swatch = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Color.Parse(theme.Swatch ?? theme.Accent)) };
+            swatch.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
+            Grid.SetColumn(swatch, 2);
+            row.Children.Add(swatch);
+            var item = new MenuItem { Header = row };
+            item.Click += (_, _) =>
+            {
+                Save(_settings with { ColorTheme = theme.Name, DarkTheme = theme.Dark });
+                ApplyTheme();
+            };
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var edit = new MenuItem { Header = "Edit themes…" };
+        edit.Click += async (_, _) =>
+        {
+            ThemeEditorDialog dialog;
+            try { dialog = new ThemeEditorDialog(_themes, _themes.Resolve(_settings).Name); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Log("Could not open the themes file: " + error.Message);
+                return;
+            }
+            dialog.Opened += (_, _) => AppThemes.ApplyTitleBar(dialog, _themes.Resolve(_settings));
+            if (await dialog.ShowDialog<bool>(this))
+            {
+                ApplyTheme();
+                Log("Themes saved.");
+            }
+        };
+        menu.Items.Add(edit);
+        var open = new MenuItem { Header = "Open themes file" };
+        open.Click += (_, _) =>
+        {
+            try
+            {
+                _themes.EnsureFile();
+                Process.Start(new ProcessStartInfo(_themes.FilePath) { UseShellExecute = true });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            { Log("Couldn't open the themes file: " + error.Message); }
+        };
+        menu.Items.Add(open);
+        var reload = new MenuItem { Header = "Reload themes" };
+        reload.Click += (_, _) =>
+        {
+            try
+            {
+                _themes.Reload(_settings.ColorTheme);
+                ApplyTheme();
+                Log("Themes reloaded.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            { Log("Couldn't reload themes: " + error.Message); }
+        };
+        menu.Items.Add(reload);
+        AppearanceButton.Flyout = menu;
+        menu.ShowAt(AppearanceButton);
+    }
+
+    private void ApplyTheme()
+    {
+        var theme = _themes.Resolve(_settings);
+        AppThemes.Apply(theme);
+        AppThemes.ApplyTitleBar(this, theme);
+    }
+}
