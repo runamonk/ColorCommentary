@@ -8,10 +8,28 @@
 		"base08": "", "base09": "", "base0A": "", "base0B": "", "base0C": "", "base0D": "", "base0E": "", "base0F": "",
 
 		"text": "var(base05)",
-		"header_fg": "var(base06)",
-		"commit_summary_fg-primary": "var(base07)",
-		"commit_summary_fg-secondary": "var(base04)",
-		"field_name_fg": "var(base04)",
+		// base06 and base07 aren't the darkest text in every light palette (Catppuccin Latte's are pink and lavender),
+		// so text starts from base05 and is pushed until it reads. Contrast is always measured against base00 or base01:
+		// Sublime decides which way min-contrast goes from the background, and a mid-gray base02 sends dark text to white.
+		"header_fg": "color(var(base05) min-contrast(var(base01) 7))",
+		"commit_summary_fg-primary": "color(var(base05) min-contrast(var(base01) 7))",
+		"commit_summary_fg-secondary": "color(var(base04) min-contrast(var(base01) 4.5))",
+		"field_name_fg": "color(var(base04) min-contrast(var(base00) 4.5))",
+		"location_bar_fg": "color(var(base05) min-contrast(var(base01) 6))",
+		"label_color": "color(var(text) min-contrast(var(file_header_bg) 4.5))",
+		"file_badge_modified_fg": "color(var(base0D) min-contrast(var(file_header_bg) 4.5))",
+		"button_bg": "color(var(base02) blend(var(base01) 45%))",
+		"button_fg": "color(var(base05) min-contrast(var(base01) 6))",
+		"toggle_button_fg": "color(var(base05) min-contrast(var(base01) 6))",
+		"toggle_button_fg_selected": "color(var(base05) min-contrast(var(base01) 7))",
+
+		// Like a browser: the selected repository tab is the lightest thing in the bar.
+		"repository_tab_bar_bg": "var(base02)",
+
+		// Labels on tabs you're not on: quieter, but still readable.
+		"tab_label_selected": "color(var(base05) min-contrast(var(base00) 7))",
+		"tab_label_dim": "color(var(base05) min-contrast(var(base01) 7))",
+		"details_tab_label_dim": "color(var(base04) min-contrast(var(base01) 5))",
 
 		"red": "var(base08)",
 		"orange": "var(base09)",
@@ -30,7 +48,7 @@
 		// Lightest to darkest, from the palette's backgrounds and grays.
 		"light_gray": "var(base01)",
 		"light_gray-medium": "color(var(base02) blend(var(base01) 50%))",
-		"light_gray-dark": "var(base02)",
+		"light_gray-dark": "color(var(base02) blend(var(base01) 45%))",
 		"medium_gray-light": "color(var(base03) blend(var(base02) 50%))",
 		"medium_gray": "var(base03)",
 		"medium_gray-dark": "var(base04)",
@@ -41,5 +59,15 @@
 		"tool_tip_fg": "var(base05)",
 		"tool_tip_border": "var(base02)"
 	},
-	"rules": []
+	"rules":
+	[
+		// Tabs: the others step back, the one you're on stands out. General rules first; the selected ones win.
+		{ "class": "tab_label", "fg": "var(tab_label_dim)" },
+		{ "class": "tab_label", "parents": [{ "class": "tab_control", "attributes": ["selected"] }], "fg": "var(tab_label_selected)", "font.bold": true },
+		// The selected repository tab gets an accent wash and accent edges.
+		{ "class": "tab_control", "attributes": ["selected"], "layer1.tint": "var(base00)",
+		  "layer3.tint": "var(blue)", "layer3.opacity": 0.9 },
+		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }], "fg": "var(details_tab_label_dim)" },
+		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }, { "class": "tab", "attributes": ["selected"] }], "fg": "var(tab_button_fg)", "font.bold": true }
+	]
 }
