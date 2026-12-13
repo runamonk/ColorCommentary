@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ColorCommentary.Core;
 
 [assembly: AvaloniaTestApplication(typeof(ColorCommentary.Tests.TestApplication))]
@@ -118,6 +119,35 @@ public sealed class WindowTests : IDisposable
         var headings = Find<StackPanel>(window, "RowsPanel").Children.OfType<TextBlock>().Select(t => t.Text).ToList();
         Assert.Equal(["GLOBALS", "RULES"], headings);
         Assert.NotNull(window.CaptureRenderedFrame());
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void NewMakesAThemeAndSchemeFromAPaletteAndSwitchesToThem()
+    {
+        // Checked today already, so the dialog doesn't go to the network.
+        Directory.CreateDirectory(Path.Combine(_data, "palettes"));
+        File.WriteAllText(Path.Combine(_data, "palettes", "palettes.etag"), "");
+        var window = new MainWindow();
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Find<Button>(window, "NewButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        var dialog = window.OwnedWindows.OfType<PaletteDialog>().Single();
+        var filter = dialog.GetVisualDescendants().OfType<TextBox>().First();
+        filter.Text = "storm";
+        Dispatcher.UIThread.RunJobs();
+        var list = dialog.GetVisualDescendants().OfType<ListBox>().Single();
+        Assert.Equal("Tokyo Night Storm", ((Palette)((ListBoxItem)list.SelectedItem!).Tag!).Name);
+        var create = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Create");
+        Assert.True(create.IsEnabled);
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(File.Exists(_sublime.User("Tokyo Night Storm.sublime-theme")));
+        Assert.Equal("Tokyo Night Storm.sublime-theme", ThemeWriter.CurrentTheme(_sublime.Install));
+        Assert.Equal("Tokyo Night Storm.sublime-color-scheme", ThemeWriter.SchemeFor(_sublime.Install, "Tokyo Night Storm.sublime-theme"));
+        Assert.Equal("Tokyo Night Storm   (in use, yours)", (Find<ComboBox>(window, "ThemeBox").SelectedItem as ComboBoxItem)?.Content);
         window.Close();
     }
 

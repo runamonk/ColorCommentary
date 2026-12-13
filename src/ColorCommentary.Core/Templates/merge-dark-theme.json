@@ -1,0 +1,41 @@
+{
+	// Sublime Merge, dark: extends Merge Dark and replaces its grays and hues with the palette.
+	// The panes behind code and diffs take their colors from the color scheme.
+	"extends": "Merge Dark.sublime-theme",
+	"variables":
+	{
+		"base00": "", "base01": "", "base02": "", "base03": "", "base04": "", "base05": "", "base06": "", "base07": "",
+		"base08": "", "base09": "", "base0A": "", "base0B": "", "base0C": "", "base0D": "", "base0E": "", "base0F": "",
+
+		"text-heading": "var(base06)",
+		"text": "var(base05)",
+
+		"red": "var(base08)",
+		"orange": "var(base09)",
+		"yellow": "var(base0A)",
+		"green": "var(base0B)",
+		"teal": "var(base0C)",
+		"blue": "var(base0D)",
+		"purple": "var(base0E)",
+		"magenta": "var(base0F)",
+
+		// Darkest to lightest, all from the background.
+		"dark_gray": "color(var(base00) blend(black 72%))",
+		"dark_gray-medium": "color(var(base00) blend(black 80%))",
+		"dark_gray-light": "color(var(base00) blend(black 88%))",
+		"dark_gray-lightest": "color(var(base00) blend(black 95%))",
+		"medium_gray-dark": "var(base02)",
+		"medium_gray": "var(base03)",
+		"medium_gray-light": "var(base04)",
+
+		"tool_tip_bg": "var(base02)",
+		"tool_tip_fg": "var(base06)",
+		"tool_tip_border": "var(base03)",
+		"toggle_button_bg": "var(base02)",
+		"toggle_button_bg-details": "var(base03)",
+		"highlighted_button_light_bg": "color(var(base0B) blend(var(base00) 60%))",
+		"highlighted_button_dark_bg": "color(var(base0B) blend(var(base00) 50%))",
+		"repository_tab_bar_bg": "var(dark_gray)"
+	},
+	"rules": []
+}

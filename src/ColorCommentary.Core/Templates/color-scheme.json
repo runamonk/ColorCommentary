@@ -1,0 +1,96 @@
+{
+	// Roles follow the Base16 styling guide: 00-07 background to foreground, 08 red, 09 orange,
+	// 0A yellow, 0B green, 0C cyan, 0D blue, 0E purple, 0F brown. Change a base color and everything using it follows.
+	"name": "",
+	"author": "",
+	"variables":
+	{
+		"base00": "", "base01": "", "base02": "", "base03": "", "base04": "", "base05": "", "base06": "", "base07": "",
+		"base08": "", "base09": "", "base0A": "", "base0B": "", "base0C": "", "base0D": "", "base0E": "", "base0F": ""
+	},
+	"globals":
+	{
+		"background": "var(base00)",
+		"foreground": "var(base05)",
+		"caret": "var(base05)",
+		"block_caret": "color(var(base05) a(0.6))",
+		"invisibles": "var(base03)",
+		"line_highlight": "var(base01)",
+		"selection": "var(base02)",
+		"selection_border": "var(base02)",
+		"inactive_selection": "var(base01)",
+		"misspelling": "var(base08)",
+		"accent": "var(base0D)",
+		"gutter": "var(base00)",
+		"gutter_foreground": "var(base03)",
+		"gutter_foreground_highlight": "var(base05)",
+		"guide": "color(var(base03) a(0.4))",
+		"active_guide": "var(base04)",
+		"stack_guide": "color(var(base03) a(0.7))",
+		"highlight": "var(base0A)",
+		"find_highlight": "var(base0A)",
+		"find_highlight_foreground": "var(base00)",
+		"brackets_foreground": "var(base0C)",
+		"bracket_contents_foreground": "var(base0C)",
+		"tags_foreground": "var(base0C)",
+		"line_diff_added": "var(base0B)",
+		"line_diff_modified": "var(base0E)",
+		"line_diff_deleted": "var(base08)",
+		"shadow": "color(black a(0.3))"
+	},
+	"rules":
+	[
+		// The guide says base03, but in many palettes that's too dim to read; nudged toward base04.
+		{ "name": "Comment", "scope": "comment, punctuation.definition.comment", "foreground": "color(var(base04) blend(var(base03) 70%))", "font_style": "italic" },
+		{ "name": "String", "scope": "string", "foreground": "var(base0B)" },
+		{ "name": "Escape and regex", "scope": "constant.character.escape, string.regexp", "foreground": "var(base0C)" },
+		{ "name": "Number and constant", "scope": "constant.numeric, constant.language, constant.character, constant.other, support.constant", "foreground": "var(base09)" },
+		{ "name": "Variable", "scope": "variable", "foreground": "var(base05)" },
+		{ "name": "Parameter and member", "scope": "variable.parameter, variable.other.member, variable.language", "foreground": "var(base08)" },
+		{ "name": "Keyword", "scope": "keyword, storage, storage.type, storage.modifier", "foreground": "var(base0E)" },
+		{ "name": "Operator", "scope": "keyword.operator, punctuation", "foreground": "var(base05)" },
+		{ "name": "Function", "scope": "entity.name.function, variable.function, support.function, meta.function-call", "foreground": "var(base0D)" },
+		{ "name": "Type", "scope": "entity.name.class, entity.name.type, entity.name.struct, entity.name.enum, entity.name.interface, entity.other.inherited-class, support.class, support.type", "foreground": "var(base0A)" },
+		{ "name": "Name", "scope": "entity.name.namespace, entity.name.section, entity.name.label, entity.name.constant", "foreground": "var(base0D)" },
+		{ "name": "Tag", "scope": "entity.name.tag, punctuation.definition.tag", "foreground": "var(base08)" },
+		{ "name": "Attribute", "scope": "entity.other.attribute-name", "foreground": "var(base09)" },
+		{ "name": "Annotation", "scope": "meta.annotation, variable.annotation, punctuation.definition.annotation, meta.decorator", "foreground": "var(base0F)" },
+		{ "name": "Deprecated", "scope": "invalid.deprecated", "foreground": "var(base0F)" },
+		{ "name": "Invalid", "scope": "invalid.illegal", "foreground": "var(base00)", "background": "var(base08)" },
+
+		{ "name": "Heading", "scope": "markup.heading, markup.heading punctuation.definition.heading", "foreground": "var(base0D)", "font_style": "bold" },
+		{ "name": "Bold", "scope": "markup.bold", "foreground": "var(base0A)", "font_style": "bold" },
+		{ "name": "Italic", "scope": "markup.italic", "foreground": "var(base0E)", "font_style": "italic" },
+		{ "name": "Link", "scope": "markup.underline.link, meta.link", "foreground": "var(base09)" },
+		{ "name": "Quote", "scope": "markup.quote", "foreground": "var(base0C)" },
+		{ "name": "Code", "scope": "markup.raw", "foreground": "var(base0B)" },
+		{ "name": "List", "scope": "markup.list punctuation.definition.list_item", "foreground": "var(base08)" },
+
+		{ "name": "Diff header", "scope": "meta.diff, meta.diff.header", "foreground": "var(base0D)" },
+		{ "name": "Diff inserted", "scope": "markup.inserted", "foreground": "var(base0B)" },
+		{ "name": "Diff deleted", "scope": "markup.deleted", "foreground": "var(base08)" },
+		{ "name": "Diff changed", "scope": "markup.changed", "foreground": "var(base0E)" },
+		{ "name": "Error", "scope": "message.error", "foreground": "var(base08)" },
+		{ "name": "Warning", "scope": "message.warning", "foreground": "var(base09)" },
+		{ "name": "Info", "scope": "message.info", "foreground": "var(base0D)" },
+		{ "name": "Find match", "scope": "constant.numeric.line-number.match", "foreground": "var(base08)" },
+
+		// Sublime Merge's diff and merge views; mixed into the background so light and dark both work.
+		{ "scope": "diff.deleted", "background": "color(var(base08) blend(var(base00) 17%))" },
+		{ "scope": "diff.deleted.char", "background": "color(var(base08) blend(var(base00) 35%))" },
+		{ "scope": "diff.inserted", "background": "color(var(base0B) blend(var(base00) 17%))" },
+		{ "scope": "diff.inserted.char", "background": "color(var(base0B) blend(var(base00) 35%))" },
+		{ "scope": "diff.deleted.side-by-side", "background": "color(var(base05) blend(var(base00) 5%))" },
+		{ "scope": "diff.inserted.side-by-side", "background": "color(var(base05) blend(var(base00) 5%))" },
+		{ "scope": "diff.fill", "background": "color(var(base05) blend(var(base00) 5%))" },
+		{ "scope": "diff.inserted.merge-left", "background": "color(var(base0B) blend(var(base00) 17%))" },
+		{ "scope": "diff.inserted.char.merge-left", "background": "color(var(base0B) blend(var(base00) 35%))" },
+		{ "scope": "diff.border.merge-left", "background": "color(var(base0B) blend(var(base00) 50%))" },
+		{ "scope": "diff.inserted.merge-right", "background": "color(var(base0D) blend(var(base00) 17%))" },
+		{ "scope": "diff.inserted.char.merge-right", "background": "color(var(base0D) blend(var(base00) 35%))" },
+		{ "scope": "diff.border.merge-right", "background": "color(var(base0D) blend(var(base00) 50%))" },
+		{ "scope": "diff.border.merge-conflict", "background": "color(var(base08) blend(var(base00) 50%))" },
+		{ "scope": "diff.border.merge-merged", "background": "color(var(base0E) blend(var(base00) 50%))" },
+		{ "scope": "blame.border", "background": "color(var(base05) blend(var(base00) 15%))" }
+	]
+}
