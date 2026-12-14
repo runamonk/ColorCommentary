@@ -9,6 +9,16 @@ public static class ColorExpression
 {
     public static bool TryEvaluate(string expression, Func<string, string?> lookup, out Rgba color, out string? error)
     {
+        // Fonts, styles and numbers (system, dark, 0.5) are common and never colors: say so without throwing,
+        // as every redraw checks them all and the debugger reports each throw.
+        var plain = expression.Trim();
+        var number = double.TryParse(plain, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _);
+        if (number || (plain.Length > 0 && plain.All(c => char.IsLetter(c) || c is '_' or '-') && !Parser.IsName(plain)))
+        {
+            color = default;
+            error = number ? $"{plain} is a number, not a color." : $"{plain} isn't a color name.";
+            return false;
+        }
         try
         {
             color = Evaluate(expression, lookup);
@@ -145,6 +155,13 @@ public static class ColorExpression
                 8 => new(Pair(0), Pair(2), Pair(4), Pair(6) / 255.0),
                 _ => throw new FormatException($"#{hex} isn't a hex color.")
             };
+        }
+
+        public static bool IsName(string name)
+        {
+            if (name.Equals("transparent", StringComparison.OrdinalIgnoreCase)) return true;
+            var known = System.Drawing.Color.FromName(name.Replace("grey", "gray", StringComparison.OrdinalIgnoreCase));
+            return known.IsKnownColor && !known.IsSystemColor;
         }
 
         private static Rgba Named(string name)

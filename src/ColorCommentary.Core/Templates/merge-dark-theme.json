@@ -37,9 +37,11 @@
 		"highlighted_button_dark_bg": "color(var(base0B) blend(var(base00) 50%))",
 		// Unselected repository tabs sit well below the selected one, which takes header_bg.
 		"repository_tab_bar_bg": "color(var(base00) blend(black 50%))",
+		// The open repository tab. Merge would use header_bg; its own variable lets it differ from the toolbar.
+		"repository_tab_selected_bg": "var(header_bg)",
 
 		// Labels on tabs you're not on: quieter, but still readable.
-		"tab_label_selected": "color(var(label_color) min-contrast(var(header_bg) 4.5))",
+		"tab_label_selected": "color(var(label_color) min-contrast(var(repository_tab_selected_bg) 4.5))",
 		"tab_label_dim": "color(var(base04) min-contrast(var(repository_tab_bar_bg) 3.5))",
 		"details_tab_label_dim": "color(var(base04) min-contrast(var(tab_bar_bg) 3.5))",
 
@@ -58,7 +60,7 @@
 		// The selected repository tab gets an accent wash and accent edges.
 		// Sublime keeps a layer value after the tab stops being selected unless a plain rule sets it, so clear the wash here.
 		{ "class": "tab_control", "layer2.tint": "var(blue)", "layer2.opacity": 0.0 },
-		{ "class": "tab_control", "attributes": ["selected"], "layer2.tint": "var(blue)", "layer2.opacity": 0.12,
+		{ "class": "tab_control", "attributes": ["selected"], "layer1.tint": "var(repository_tab_selected_bg)", "layer2.tint": "var(blue)", "layer2.opacity": 0.12,
 		  "layer3.tint": "var(blue)", "layer3.opacity": 0.9 },
 		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }], "fg": "var(details_tab_label_dim)", "font.bold": false },
 		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }, { "class": "tab", "attributes": ["selected"] }], "fg": "var(tab_button_fg)", "font.bold": true }
