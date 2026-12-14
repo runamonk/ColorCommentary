@@ -88,81 +88,141 @@ internal static partial class Preview
         var dark = background.Luminance < 0.4;
         var text = V(t, "text-heading", V(t, "label_color", dark ? Hex("#dddddd") : Hex("#333333")));
         var dim = V(t, "text", text.With(a: 0.7));
+        var label = V(t, "label_color", text);
+        var icon = V(t, "icon_button_fg", text);
+        var headerBg = V(t, "header_bg", background);
 
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 40 };
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 0), Spacing = 10 };
-        title.Children.Add(Label("color-commentary", V(t, "header_fg", text), 13, FontWeight.SemiBold, "var header_fg text-heading label_color"));
-        title.Children.Add(Badge("master", V(t, "header_button_bg", background), V(t, "header_fg", text), "var header_button_bg", "var header_fg text-heading label_color"));
-        header.Children.Add(title);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 12, 0) };
-        foreach (var glyph in new[] { "⟳", "⇣", "⇡", "☰" })
-            buttons.Children.Add(new Border
-            {
-                Width = 30, Height = 24, CornerRadius = new CornerRadius(4), Background = Brush(V(t, "header_button_bg", background)),
-                Child = new TextBlock { Text = glyph, Foreground = Brush(V(t, "icon_button_fg", text)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-                    .From("var icon_button_fg text-heading label_color")
-            }.From("var header_button_bg"));
-        Grid.SetColumn(buttons, 1);
-        header.Children.Add(buttons);
-
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Height = 30 };
-        tabs.Children.Add(new Border
+        // One tab per repository along the top, the open one in the toolbar's color.
+        var repoBar = V(t, "repository_tab_bar_bg", headerBg);
+        var tabEdge = V(t, "repository_tab_bar_border_bg", label).With(a: 0.25);
+        // Themes made here mark the open tab with accent edges.
+        var accent = t.Variable("tab_label_selected") != null ? t.Variable("blue") : null;
+        var repoTabs = new StackPanel { Orientation = Orientation.Horizontal, Height = 32 };
+        foreach (var (name, open) in new[] { ("div", false), ("Squeaker", false), ("color-commentary", true), ("SplitPersonality", false) })
         {
-            Background = Brush(V(t, "file_tab_bg", V(t, "location_tab_bg", background))), Padding = new Thickness(14, 0),
-            Child = Label("color-commentary", V(t, "label_color", text), from: "var label_color text-heading")
-        }.From("var file_tab_bg location_tab_bg"));
-        tabs.Children.Add(new Border { Padding = new Thickness(14, 0), Child = Label("SplitPersonality", dim, from: "var text") });
+            var tab = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            tab.Children.Add(new Border { Width = 14, Height = 11, CornerRadius = new CornerRadius(2), Background = Brush(icon.With(a: 0.3)), VerticalAlignment = VerticalAlignment.Center, Tag = "var icon_button_fg" });
+            tab.Children.Add(open
+                ? Label(name, V(t, "tab_label_selected", label), weight: t.Variable("tab_label_selected") != null ? FontWeight.Bold : FontWeight.Normal, from: "var tab_label_selected label_color")
+                : Label(name, V(t, "tab_label_dim", label.With(a: 0.9)), from: "var tab_label_dim label_color"));
+            tab.Children.Add(Label("×", icon.With(a: 0.5), 13, from: "var icon_button_fg"));
+            repoTabs.Children.Add(new Border
+            {
+                Padding = new Thickness(12, 0), Child = tab, Background = Brush(open ? V(t, "repository_tab_selected_bg", headerBg) : repoBar),
+                BorderBrush = Brush(open && accent is { } a ? a : tabEdge), BorderThickness = open && accent != null ? new Thickness(1, 0, 1, 0) : new Thickness(0, 0, 1, 0),
+                Tag = open ? "var repository_tab_selected_bg header_bg" : "var repository_tab_bar_bg"
+            });
+        }
+        repoTabs.Children.Add(new Border { Padding = new Thickness(10, 0), Child = Label("▾   +", icon.With(a: 0.6), 12, from: "var icon_button_fg") });
+
+        // The toolbar.
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Height = 38 };
+        Border HeaderButton(string glyph) => new()
+        {
+            Width = 28, Height = 24, CornerRadius = new CornerRadius(3), Background = Brush(V(t, "header_button_bg", background)), Tag = "var header_button_bg",
+            Child = new TextBlock { Text = glyph, Foreground = Brush(icon), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                .From("var icon_button_fg text-heading label_color")
+        };
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 0) };
+        foreach (var glyph in new[] { "◧", "◀", "▶" }) left.Children.Add(HeaderButton(glyph));
+        header.Children.Add(left);
+        var branch = new Border
+        {
+            Width = 220, Height = 24, CornerRadius = new CornerRadius(3), Background = Brush(V(t, "header_button_bg", background)), Tag = "var header_button_bg",
+            HorizontalAlignment = HorizontalAlignment.Center, Child = new TextBlock
+            {
+                Text = "main", FontSize = 12, Foreground = Brush(V(t, "header_fg", text)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            }.From("var header_fg text-heading label_color")
+        };
+        Grid.SetColumn(branch, 1);
+        header.Children.Add(branch);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 0) };
+        foreach (var glyph in new[] { "↓", "↑" }) right.Children.Add(HeaderButton(glyph));
+        Grid.SetColumn(right, 2);
+        header.Children.Add(right);
+
+        // Locations, then the Commits / Files / Summary tabs.
+        var tabBarBg = V(t, "tab_bar_bg", headerBg);
+        var tabText = V(t, "tab_button_fg", label);
+        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*"), Height = 30 };
+        columns.Children.Add(new Border
+        {
+            Background = Brush(tabBarBg), Tag = "var tab_bar_bg",
+            Child = new TextBlock { Text = "Locations", FontSize = 12, Foreground = Brush(V(t, "toggle_button_fg_selected", label)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                .From("var toggle_button_fg_selected label_color")
+        });
+        var details = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (name, selected) in new[] { ("Commits", false), ("Files", false), ("Summary", true) })
+            details.Children.Add(new Border
+            {
+                Width = 96, Background = selected ? Brush(V(t, "location_tab_bg", V(t, "detail_panel_bg", background))) : null, Tag = selected ? "var location_tab_bg detail_panel_bg" : null,
+                Child = new TextBlock
+                {
+                    Text = name, FontSize = 12, FontWeight = selected ? FontWeight.Bold : FontWeight.Normal, Foreground = Brush(selected ? tabText : tabText.With(a: tabText.A * 0.8)),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }.From("var tab_button_fg label_color")
+            });
+        var detailsBar = Box(tabBarBg, details, from: "var tab_bar_bg");
+        Grid.SetColumn(detailsBar, 1);
+        columns.Children.Add(detailsBar);
 
         // Locations on the left.
-        var sideRows = new StackPanel { Margin = new Thickness(0, 8) };
-        void Heading(string name) => sideRows.Children.Add(new Border { Padding = new Thickness(14, 10, 14, 4), Child = Label(name, V(t, "location_bar_heading_fg", dim), 11, FontWeight.SemiBold, "var location_bar_heading_fg text") });
-        void Place(string name, string? count = null, bool hover = false)
+        var sideRows = new StackPanel { Margin = new Thickness(0, 6) };
+        void Heading(string name) => sideRows.Children.Add(new Border { Padding = new Thickness(10, 6, 10, 2), Child = Label("▸ " + name, V(t, "location_bar_heading_fg", dim), 11, FontWeight.Bold, "var location_bar_heading_fg text") });
+        Heading("BRANCHES (2)");
+        foreach (var (name, selected, hover) in new[] { ("main", true, false), ("feature/preview", false, true) })
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(Label(name, V(t, "location_bar_fg", text), from: "var location_bar_fg text-heading label_color"));
-            if (count != null) row.Children.Add(Badge(count, V(t, "location_bar_ann_bg", dim.With(a: 0.25)), V(t, "location_bar_ann_fg", text), "var location_bar_ann_bg", "var location_bar_ann_fg"));
-            sideRows.Children.Add(new Border { Padding = new Thickness(22, 4, 14, 4), Background = hover ? Brush(V(t, "location_bar_row_bg-hover", text.With(a: 0.1))) : null, Child = row,
-                Tag = hover ? "var location_bar_row_bg-hover" : null });
+            row.Children.Add(Label(name, V(t, "location_bar_fg", text), weight: selected ? FontWeight.Bold : FontWeight.Normal, from: "var location_bar_fg text-heading label_color"));
+            if (selected) row.Children.Add(Badge("2", V(t, "location_bar_ann_bg", dim.With(a: 0.25)), V(t, "location_bar_ann_fg", text), "var location_bar_ann_bg", "var location_bar_ann_fg"));
+            sideRows.Children.Add(new Border
+            {
+                Padding = new Thickness(22, 3, 10, 3), Background = hover ? Brush(V(t, "location_bar_row_bg-hover", text.With(a: 0.1))) : null, Child = row,
+                Tag = hover ? "var location_bar_row_bg-hover" : null
+            });
         }
-        Heading("BRANCHES");
-        Place("master", "2", hover: true);
-        Place("feature/preview");
-        Heading("REMOTES");
-        Place("origin");
-        Heading("TAGS");
-        Place("v1.0.0");
-        var side = Box(V(t, "side_bar_container_bg", V(t, "location_bar_bg", background)), sideRows, from: "var side_bar_container_bg location_bar_bg");
-        side.Width = 180;
+        Heading("REMOTES (1)");
+        Heading("TAGS (5)");
+        Heading("STASHES (0)");
+        var side = Box(V(t, "side_bar_container_bg", background), sideRows, from: "var side_bar_container_bg");
 
-        // Commits in the middle.
+        // Commits, each with its graph dot, message, author and time, and its tags and branches.
         var commits = new StackPanel();
-        var edges = Enumerable.Range(0, 4).Select(i => V(t, $"commit_edge_{i}", Rgba.FromHsl(210 + i * 60, 0.6, 0.6))).ToArray();
-        var list = new (string Summary, string Who, string When, int Edge, string? Tag)[]
+        var edges = Enumerable.Range(0, 4).Select(i => V(t, $"commit_edge_{i}", Rgba.FromHsl(190 + i * 60, 0.6, 0.6))).ToArray();
+        var primary = V(t, "commit_summary_fg-primary", text);
+        var secondary = V(t, "commit_summary_fg-secondary", dim);
+        var list = new (string Summary, string When, string? Tag, bool Branch)[]
         {
-            ("Colors show up as you type", "Ron", "now", 0, "HEAD"),
-            ("Read portable installs", "Ron", "2 hours ago", 1, null),
-            ("Merge the preview branch", "Ron", "yesterday", 0, "v1.0.0"),
-            ("Draw a mock Sublime Merge", "Ron", "yesterday", 2, null),
-            ("First commit", "Ron", "Monday", 3, null),
+            ("Explain every variable", "now", "v1.0.4", true),
+            ("Stop tabs keeping their selected look", "2 hours ago", "v1.0.3", false),
+            ("Let New… replace a theme it made before", "yesterday", null, false),
         };
         for (var i = 0; i < list.Length; i++)
         {
-            var (summary, who, when, edge, tag) = list[i];
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("28,*,Auto"), Height = 30, Margin = new Thickness(6, 0) };
-            row.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = Brush(edges[edge]), HorizontalAlignment = HorizontalAlignment.Center, Tag = $"var commit_edge_{edge}" });
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
-            line.Children.Add(Label(summary, V(t, "commit_summary_fg-primary", text), from: "var commit_summary_fg-primary text-heading label_color"));
-            if (tag != null) line.Children.Add(Badge(tag, V(t, "tag_ann_bg", edges[edge].With(a: 0.3)), V(t, "tag_ann_fg", text), "var tag_ann_bg", "var tag_ann_fg"));
-            Grid.SetColumn(line, 1);
-            row.Children.Add(line);
-            var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            meta.Children.Add(Label(who, V(t, "author_fg", dim), 11, from: "var author_fg text"));
-            meta.Children.Add(Label(when, V(t, "commit_summary_fg-secondary", dim), 11, from: "var commit_summary_fg-secondary text"));
-            Grid.SetColumn(meta, 2);
-            row.Children.Add(meta);
-            commits.Children.Add(new Border { Background = i == 1 ? Brush(V(t, "commit_row_bg-hover", text.With(a: 0.08))) : null, Child = row, Tag = i == 1 ? "var commit_row_bg-hover" : null });
+            var (summary, when, tag, isBranch) = list[i];
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), Margin = new Thickness(6, 5) };
+            var dot = new Border { Width = 8, Height = 8, Background = Brush(edges[0]), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Tag = "var commit_edge_0" };
+            Grid.SetRowSpan(dot, 2);
+            row.Children.Add(dot);
+            var message = Label(summary, primary, weight: i == 0 ? FontWeight.Bold : FontWeight.Normal, from: "var commit_summary_fg-primary text-heading label_color");
+            Grid.SetColumn(message, 1);
+            row.Children.Add(message);
+            var author = new TextBlock { Text = "Ron Hines", FontSize = 12, FontStyle = FontStyle.Italic, Foreground = Brush(secondary), Tag = "var commit_summary_fg-secondary text" };
+            Grid.SetColumn(author, 1);
+            Grid.SetRow(author, 1);
+            row.Children.Add(author);
+            var marks = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            if (tag != null) marks.Children.Add(Badge(tag, V(t, "tag_ann_bg", edges[1].With(a: 0.4)), V(t, "tag_ann_fg", text), "var tag_ann_bg", "var tag_ann_fg"));
+            if (isBranch)
+                marks.Children.Add(Badge("main", V(t, "commit_annotation_bg_inverted_0", edges[0]), V(t, "commit_annotation_fg_inverted", background),
+                    "var commit_annotation_bg_inverted_0", "var commit_annotation_fg_inverted"));
+            if (marks.Children.Count == 0) marks.Children.Add(new TextBlock { Text = when, FontSize = 12, FontStyle = FontStyle.Italic, Foreground = Brush(secondary), Tag = "var commit_summary_fg-secondary text" });
+            Grid.SetColumn(marks, 2);
+            Grid.SetRow(marks, 1);
+            row.Children.Add(marks);
+            commits.Children.Add(new Border { Background = i == 0 ? Brush(V(t, "commit_row_bg-hover", text.With(a: 0.08))) : null, Child = row, Tag = i == 0 ? "var commit_row_bg-hover" : null });
         }
-        var commitList = Box(V(t, "commit_list_bg", background), commits, new Thickness(0, 6), "var commit_list_bg");
+        var commitList = Box(V(t, "commit_list_bg", background), commits, new Thickness(0, 2), "var commit_list_bg");
 
         // The commit's details and its diff.
         var detail = new StackPanel();
@@ -170,8 +230,8 @@ internal static partial class Preview
         foreach (var (name, value) in new[] { ("Author", "Ron <ron@example.com>"), ("Date", "Sunday 13 December 2026"), ("Commit", "4f2a9c1") })
         {
             var field = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            field.Children.Add(new TextBlock { Text = name, Width = 60, FontSize = 12, Foreground = Brush(V(t, "field_name_fg", dim)), Tag = "var field_name_fg text" });
-            field.Children.Add(Label(value, text, from: "var text-heading label_color"));
+            field.Children.Add(new TextBlock { Text = name, Width = 60, FontSize = 12, FontStyle = FontStyle.Italic, Foreground = Brush(V(t, "field_name_fg", dim)), Tag = "var field_name_fg text" });
+            field.Children.Add(Label(value, label, from: "var label_color text-heading"));
             fields.Children.Add(field);
         }
         detail.Children.Add(fields);
@@ -179,7 +239,7 @@ internal static partial class Preview
         fileHeader.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0),
-            Children = { Label("src/Greeter.cs", V(t, "label_color", text), 12, FontWeight.SemiBold, "var label_color text-heading"),
+            Children = { Label("src/Greeter.cs", label, 12, FontWeight.SemiBold, "var label_color text-heading"),
                 Badge("+2 −1", V(t, "file_ann_bg", dim.With(a: 0.2)), V(t, "file_ann_fg", text), "var file_ann_bg", "var file_ann_fg") }
         });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 10, 0) };
@@ -190,7 +250,7 @@ internal static partial class Preview
         fileHeader.Children.Add(actions);
         detail.Children.Add(Box(V(t, "file_header_bg", text.With(a: 0.08).Over(background)), fileHeader, from: "var file_header_bg"));
         detail.Children.Add(Box(V(t, "hunk_header_bg", text.With(a: 0.12).Over(background)),
-            Label("@@ -8,6 +8,7 @@ public class Greeter", V(t, "label_color", dim), 11, from: "var label_color text"), new Thickness(12, 5), "var hunk_header_bg"));
+            Label("@@ -8,6 +8,7 @@ public class Greeter", label, 11, from: "var label_color text"), new Thickness(12, 5), "var hunk_header_bg"));
         if (colors != null) detail.Children.Add(Diff(colors));
         var detailPanel = Box(V(t, "detail_panel_bg", background), detail, from: "var detail_panel_bg");
 
@@ -199,17 +259,19 @@ internal static partial class Preview
         Grid.SetRow(detailPanel, 1);
         middle.Children.Add(detailPanel);
 
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*") };
         body.Children.Add(side);
         Grid.SetColumn(middle, 1);
         body.Children.Add(middle);
 
-        var window = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        window.Children.Add(Box(V(t, "header_bg", background), header, from: "var header_bg"));
-        var tabBar = Box(V(t, "tab_bar_bg", V(t, "header_bg", background)), tabs, from: "var tab_bar_bg header_bg");
-        Grid.SetRow(tabBar, 1);
-        window.Children.Add(tabBar);
-        Grid.SetRow(body, 2);
+        var window = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+        window.Children.Add(Box(repoBar, repoTabs, from: "var repository_tab_bar_bg"));
+        var toolbar = Box(headerBg, header, from: "var header_bg");
+        Grid.SetRow(toolbar, 1);
+        window.Children.Add(toolbar);
+        Grid.SetRow(columns, 2);
+        window.Children.Add(columns);
+        Grid.SetRow(body, 3);
         window.Children.Add(body);
         return new Border { Background = Brush(background), Child = window };
     }

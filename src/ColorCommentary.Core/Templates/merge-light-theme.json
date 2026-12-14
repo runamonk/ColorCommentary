@@ -25,9 +25,11 @@
 
 		// Like a browser: the selected repository tab is the lightest thing in the bar.
 		"repository_tab_bar_bg": "var(base02)",
+		// The open repository tab, on its own so it can differ from the toolbar.
+		"repository_tab_selected_bg": "var(base00)",
 
 		// Labels on tabs you're not on: quieter, but still readable.
-		"tab_label_selected": "color(var(base05) min-contrast(var(base00) 7))",
+		"tab_label_selected": "color(var(base05) min-contrast(var(repository_tab_selected_bg) 7))",
 		"tab_label_dim": "color(var(base05) min-contrast(var(base01) 7))",
 		"details_tab_label_dim": "color(var(base04) min-contrast(var(base01) 5))",
 
@@ -65,7 +67,7 @@
 		{ "class": "tab_label", "fg": "var(tab_label_dim)", "font.bold": false },
 		{ "class": "tab_label", "parents": [{ "class": "tab_control", "attributes": ["selected"] }], "fg": "var(tab_label_selected)", "font.bold": true },
 		// The selected repository tab gets an accent wash and accent edges.
-		{ "class": "tab_control", "attributes": ["selected"], "layer1.tint": "var(base00)",
+		{ "class": "tab_control", "attributes": ["selected"], "layer1.tint": "var(repository_tab_selected_bg)",
 		  "layer3.tint": "var(blue)", "layer3.opacity": 0.9 },
 		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }], "fg": "var(details_tab_label_dim)", "font.bold": false },
 		{ "class": "label_control", "parents": [{ "class": "details_tab_bar" }, { "class": "tab", "attributes": ["selected"] }], "fg": "var(tab_button_fg)", "font.bold": true }
