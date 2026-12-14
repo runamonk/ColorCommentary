@@ -117,7 +117,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("Night   (in use)", (Find<ComboBox>(window, "ThemeBox").SelectedItem as ComboBoxItem)?.Content);
         Assert.False(Find<Grid>(window, "SchemeRow").IsVisible);
         var headings = Find<StackPanel>(window, "RowsPanel").Children.OfType<TextBlock>().Select(t => t.Text).ToList();
-        Assert.Equal(["GLOBALS", "RULES"], headings);
+        Assert.Equal(["GLOBALS", "NOT IN THIS THEME YET  ·  give one a value and save to add it", "RULES"], headings);
         Assert.NotNull(window.CaptureRenderedFrame());
         window.Close();
     }
@@ -136,6 +136,11 @@ public sealed class WindowTests : IDisposable
 
         var header = host.GetVisualDescendants().OfType<Border>().First(b => b.Tag as string == "var header_bg");
         var headerAt = header.TranslatePoint(new Point(header.Bounds.Width / 2, 3), window)!.Value;
+        // Hovering outlines it and says what it is.
+        window.MouseMove(headerAt);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(Find<Border>(window, "HoverBox").IsVisible);
+        Assert.StartsWith("header_bg\n", ToolTip.GetTip(host) as string);
         window.MouseDown(headerAt, Avalonia.Input.MouseButton.Left);
         window.MouseUp(headerAt, Avalonia.Input.MouseButton.Left);
         Settle();

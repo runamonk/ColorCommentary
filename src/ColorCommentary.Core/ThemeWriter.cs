@@ -50,7 +50,12 @@ public static class ThemeWriter
                     throw new IOException($"{Path.GetFileName(document.Sources[source].Source)} changed since it was opened. Reload (F5) and make the change again.");
                 rule[entry.Key] = entry.Expression;
             }
-            else Child(last, entry.Section == Section.Globals ? "globals" : "variables")[entry.Key] = entry.Expression;
+            else
+            {
+                Child(last, entry.Section == Section.Globals ? "globals" : "variables")[entry.Key] = entry.Expression;
+                // A Merge variable its theme never used needs its rule to do anything.
+                if (entry.Placeholder && document.Kind == ThemeKind.UiTheme) Placeholders.AddRules(last, entry.Key);
+            }
         }
         foreach (var (source, json) in files) Write(document.Install, document.Sources[source].Source, SublimeJson.Write(json));
         document.Install.Refresh();
@@ -82,9 +87,10 @@ public static class ThemeWriter
                     if (own["rules"] is JsonArray more)
                         foreach (var rule in more) rules.Add(rule?.DeepClone());
                 }
-            foreach (var entry in document.Entries.Where(e => copyOwn ? !e.Inherited || e.Changed : e.Changed))
+            foreach (var entry in document.Entries.Where(e => !e.Unset && (copyOwn ? !e.Inherited || e.Changed : e.Changed)))
                 variables[entry.Key] = entry.Expression;
             json = new JsonObject { ["extends"] = copyOwn ? document.Extends : document.FileName, ["variables"] = variables, ["rules"] = rules };
+            foreach (var entry in document.Entries.Where(e => e.Placeholder && !e.Unset)) Placeholders.AddRules(json, entry.Key);
             CopyAreaSettings(install, document.DisplayName, name);
         }
         else
@@ -92,7 +98,7 @@ public static class ThemeWriter
             var variables = (JsonObject)document.RawVariables.DeepClone();
             var globals = (JsonObject)document.RawGlobals.DeepClone();
             var rules = (JsonArray)document.Rules.DeepClone();
-            foreach (var entry in document.Entries)
+            foreach (var entry in document.Entries.Where(e => !e.Unset))
             {
                 if (entry.Section == Section.Variables) variables[entry.Key] = entry.Expression;
                 else if (entry.Section == Section.Globals) globals[entry.Key] = entry.Expression;

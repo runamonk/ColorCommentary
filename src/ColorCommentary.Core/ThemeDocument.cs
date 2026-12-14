@@ -23,7 +23,12 @@ public sealed class Entry
     public bool Inherited { get; init; }
     // Whether it was a color when loaded; font names and half-expressions aren't.
     public bool IsColor { get; set; }
-    public bool Changed => Expression != Original;
+    // Not in the theme yet: it stays out until given a value. Hint is a value to start from.
+    public bool Placeholder { get; init; }
+    public string Hint { get; init; } = "";
+    public bool Changed => Placeholder ? !Unset : Expression != Original;
+    // A placeholder still without a value, so not part of the theme.
+    public bool Unset => Placeholder && Expression.Trim().Length == 0;
 }
 
 // A rule of a color scheme, with its colors worked out, for drawing a preview.
@@ -88,6 +93,9 @@ public sealed class ThemeDocument
             if (!ownNames.Contains(name))
                 AddEntry(entries, Section.Variables, name, name, value, inherited: true);
         foreach (var (name, value) in own) AddEntry(entries, Section.Variables, name, name, value, inherited: false);
+        if (install.Product == SublimeProduct.Merge)
+            foreach (var extra in Placeholders.MergeExtras.Where(x => entries.All(e => e.Key != x.Name)))
+                entries.Add(new Entry { Section = Section.Variables, Key = extra.Name, Label = extra.Name, Original = "", Expression = "", Placeholder = true, Hint = extra.Hint });
         var document = new ThemeDocument { Install = install, Kind = ThemeKind.UiTheme, FileName = fileName, Sources = sources, Extends = extends, Entries = entries };
         document.MarkColors();
         return document;
@@ -146,6 +154,8 @@ public sealed class ThemeDocument
         var entries = new List<Entry>();
         foreach (var (name, value) in variables) AddEntry(entries, Section.Variables, name, name, value, false);
         foreach (var (name, value) in globals) AddEntry(entries, Section.Globals, name, name, value, false);
+        foreach (var (name, hint) in Placeholders.Globals.Where(g => globals.All(x => x.Name != g.Name)))
+            entries.Add(new Entry { Section = Section.Globals, Key = name, Label = name, Original = "", Expression = "", Placeholder = true, Hint = hint });
         for (var i = 0; i < rules.Count; i++)
         {
             var rule = (JsonObject)rules[i]!;
@@ -193,14 +203,14 @@ public sealed class ThemeDocument
     // Works out which entries are colors.
     public void MarkColors()
     {
-        foreach (var entry in Entries) entry.IsColor = TryColor(entry.Original, out _, out _);
+        foreach (var entry in Entries) entry.IsColor = TryColor(entry.Placeholder ? entry.Hint : entry.Original, out _, out _);
     }
 
     // A variable's current expression, or what the color scheme supplies.
     public string? Lookup(string name)
     {
         for (var i = Entries.Count - 1; i >= 0; i--)
-            if (Entries[i].Section == Section.Variables && Entries[i].Key == name) return Entries[i].Expression;
+            if (Entries[i].Section == Section.Variables && Entries[i].Key == name && !Entries[i].Unset) return Entries[i].Expression;
         // Until a scheme is picked, the values a scheme supplies are a plain gray.
         if (name.StartsWith("--", StringComparison.Ordinal)) return SchemeValues.TryGetValue(name, out var given) ? given : "#808080";
         return null;
@@ -214,7 +224,7 @@ public sealed class ThemeDocument
 
     // A global's color, such as background, or null.
     public Rgba? Global(string name) =>
-        Color(Entries.LastOrDefault(e => e.Section == Section.Globals && e.Key == name)?.Expression);
+        Color(Entries.LastOrDefault(e => e.Section == Section.Globals && e.Key == name && !e.Unset)?.Expression);
 
     // A theme variable's color, or null when it isn't set or isn't a color.
     public Rgba? Variable(string name) => Color(Lookup(name) == null ? null : $"var({name})");
