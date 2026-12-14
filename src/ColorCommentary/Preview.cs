@@ -43,17 +43,28 @@ internal static partial class Preview
     // A theme variable, or a stand-in when the theme doesn't set it (or it isn't a color).
     private static Rgba V(ThemeDocument theme, string name, Rgba fallback) => theme.Variable(name) ?? fallback;
 
-    private static TextBlock Label(string text, Rgba color, double size = 12, FontWeight weight = FontWeight.Normal) =>
-        new() { Text = text, Foreground = Brush(color), FontSize = size, FontWeight = weight, VerticalAlignment = VerticalAlignment.Center };
+    // Marks a piece of the preview with where its color comes from, so clicking it can find that entry:
+    // "var name fallback...", "global name" or "rule index [background]".
+    public static T From<T>(this T element, string source) where T : Control
+    {
+        element.Tag = source;
+        return element;
+    }
 
-    private static Border Badge(string text, Rgba background, Rgba foreground) => new()
+    // The same for a run of code, which has no Tag.
+    public static readonly AttachedProperty<string?> RunSourceProperty = AvaloniaProperty.RegisterAttached<Inline, string?>("RunSource", typeof(Preview));
+
+    private static TextBlock Label(string text, Rgba color, double size = 12, FontWeight weight = FontWeight.Normal, string? from = null) =>
+        new() { Text = text, Foreground = Brush(color), FontSize = size, FontWeight = weight, VerticalAlignment = VerticalAlignment.Center, Tag = from };
+
+    private static Border Badge(string text, Rgba background, Rgba foreground, string? backFrom = null, string? textFrom = null) => new()
     {
         Background = Brush(background), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), Margin = new Thickness(6, 0, 0, 0),
-        VerticalAlignment = VerticalAlignment.Center, Child = Label(text, foreground, 11)
+        VerticalAlignment = VerticalAlignment.Center, Child = Label(text, foreground, 11, from: textFrom), Tag = backFrom
     };
 
-    private static Border Box(Rgba background, Control child, Thickness? padding = null) =>
-        new() { Background = Brush(background), Padding = padding ?? new Thickness(0), Child = child };
+    private static Border Box(Rgba background, Control child, Thickness? padding = null, string? from = null) =>
+        new() { Background = Brush(background), Padding = padding ?? new Thickness(0), Child = child, Tag = from };
 
     // ---- Color schemes ----
 
@@ -80,8 +91,8 @@ internal static partial class Preview
 
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 40 };
         var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 0), Spacing = 10 };
-        title.Children.Add(Label("color-commentary", V(t, "header_fg", text), 13, FontWeight.SemiBold));
-        title.Children.Add(Badge("master", V(t, "header_button_bg", background), V(t, "header_fg", text)));
+        title.Children.Add(Label("color-commentary", V(t, "header_fg", text), 13, FontWeight.SemiBold, "var header_fg text-heading label_color"));
+        title.Children.Add(Badge("master", V(t, "header_button_bg", background), V(t, "header_fg", text), "var header_button_bg", "var header_fg text-heading label_color"));
         header.Children.Add(title);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 12, 0) };
         foreach (var glyph in new[] { "⟳", "⇣", "⇡", "☰" })
@@ -89,7 +100,8 @@ internal static partial class Preview
             {
                 Width = 30, Height = 24, CornerRadius = new CornerRadius(4), Background = Brush(V(t, "header_button_bg", background)),
                 Child = new TextBlock { Text = glyph, Foreground = Brush(V(t, "icon_button_fg", text)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-            });
+                    .From("var icon_button_fg text-heading label_color")
+            }.From("var header_button_bg"));
         Grid.SetColumn(buttons, 1);
         header.Children.Add(buttons);
 
@@ -97,19 +109,20 @@ internal static partial class Preview
         tabs.Children.Add(new Border
         {
             Background = Brush(V(t, "file_tab_bg", V(t, "location_tab_bg", background))), Padding = new Thickness(14, 0),
-            Child = Label("color-commentary", V(t, "label_color", text))
-        });
-        tabs.Children.Add(new Border { Padding = new Thickness(14, 0), Child = Label("SplitPersonality", dim) });
+            Child = Label("color-commentary", V(t, "label_color", text), from: "var label_color text-heading")
+        }.From("var file_tab_bg location_tab_bg"));
+        tabs.Children.Add(new Border { Padding = new Thickness(14, 0), Child = Label("SplitPersonality", dim, from: "var text") });
 
         // Locations on the left.
         var sideRows = new StackPanel { Margin = new Thickness(0, 8) };
-        void Heading(string name) => sideRows.Children.Add(new Border { Padding = new Thickness(14, 10, 14, 4), Child = Label(name, V(t, "location_bar_heading_fg", dim), 11, FontWeight.SemiBold) });
+        void Heading(string name) => sideRows.Children.Add(new Border { Padding = new Thickness(14, 10, 14, 4), Child = Label(name, V(t, "location_bar_heading_fg", dim), 11, FontWeight.SemiBold, "var location_bar_heading_fg text") });
         void Place(string name, string? count = null, bool hover = false)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(Label(name, V(t, "location_bar_fg", text)));
-            if (count != null) row.Children.Add(Badge(count, V(t, "location_bar_ann_bg", dim.With(a: 0.25)), V(t, "location_bar_ann_fg", text)));
-            sideRows.Children.Add(new Border { Padding = new Thickness(22, 4, 14, 4), Background = hover ? Brush(V(t, "location_bar_row_bg-hover", text.With(a: 0.1))) : null, Child = row });
+            row.Children.Add(Label(name, V(t, "location_bar_fg", text), from: "var location_bar_fg text-heading label_color"));
+            if (count != null) row.Children.Add(Badge(count, V(t, "location_bar_ann_bg", dim.With(a: 0.25)), V(t, "location_bar_ann_fg", text), "var location_bar_ann_bg", "var location_bar_ann_fg"));
+            sideRows.Children.Add(new Border { Padding = new Thickness(22, 4, 14, 4), Background = hover ? Brush(V(t, "location_bar_row_bg-hover", text.With(a: 0.1))) : null, Child = row,
+                Tag = hover ? "var location_bar_row_bg-hover" : null });
         }
         Heading("BRANCHES");
         Place("master", "2", hover: true);
@@ -118,7 +131,7 @@ internal static partial class Preview
         Place("origin");
         Heading("TAGS");
         Place("v1.0.0");
-        var side = Box(V(t, "side_bar_container_bg", V(t, "location_bar_bg", background)), sideRows);
+        var side = Box(V(t, "side_bar_container_bg", V(t, "location_bar_bg", background)), sideRows, from: "var side_bar_container_bg location_bar_bg");
         side.Width = 180;
 
         // Commits in the middle.
@@ -136,20 +149,20 @@ internal static partial class Preview
         {
             var (summary, who, when, edge, tag) = list[i];
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("28,*,Auto"), Height = 30, Margin = new Thickness(6, 0) };
-            row.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = Brush(edges[edge]), HorizontalAlignment = HorizontalAlignment.Center });
+            row.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = Brush(edges[edge]), HorizontalAlignment = HorizontalAlignment.Center, Tag = $"var commit_edge_{edge}" });
             var line = new StackPanel { Orientation = Orientation.Horizontal };
-            line.Children.Add(Label(summary, V(t, "commit_summary_fg-primary", text)));
-            if (tag != null) line.Children.Add(Badge(tag, V(t, "tag_ann_bg", edges[edge].With(a: 0.3)), V(t, "tag_ann_fg", text)));
+            line.Children.Add(Label(summary, V(t, "commit_summary_fg-primary", text), from: "var commit_summary_fg-primary text-heading label_color"));
+            if (tag != null) line.Children.Add(Badge(tag, V(t, "tag_ann_bg", edges[edge].With(a: 0.3)), V(t, "tag_ann_fg", text), "var tag_ann_bg", "var tag_ann_fg"));
             Grid.SetColumn(line, 1);
             row.Children.Add(line);
             var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            meta.Children.Add(Label(who, V(t, "author_fg", dim), 11));
-            meta.Children.Add(Label(when, V(t, "commit_summary_fg-secondary", dim), 11));
+            meta.Children.Add(Label(who, V(t, "author_fg", dim), 11, from: "var author_fg text"));
+            meta.Children.Add(Label(when, V(t, "commit_summary_fg-secondary", dim), 11, from: "var commit_summary_fg-secondary text"));
             Grid.SetColumn(meta, 2);
             row.Children.Add(meta);
-            commits.Children.Add(new Border { Background = i == 1 ? Brush(V(t, "commit_row_bg-hover", text.With(a: 0.08))) : null, Child = row });
+            commits.Children.Add(new Border { Background = i == 1 ? Brush(V(t, "commit_row_bg-hover", text.With(a: 0.08))) : null, Child = row, Tag = i == 1 ? "var commit_row_bg-hover" : null });
         }
-        var commitList = Box(V(t, "commit_list_bg", background), commits, new Thickness(0, 6));
+        var commitList = Box(V(t, "commit_list_bg", background), commits, new Thickness(0, 6), "var commit_list_bg");
 
         // The commit's details and its diff.
         var detail = new StackPanel();
@@ -157,8 +170,8 @@ internal static partial class Preview
         foreach (var (name, value) in new[] { ("Author", "Ron <ron@example.com>"), ("Date", "Sunday 13 December 2026"), ("Commit", "4f2a9c1") })
         {
             var field = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            field.Children.Add(new TextBlock { Text = name, Width = 60, FontSize = 12, Foreground = Brush(V(t, "field_name_fg", dim)) });
-            field.Children.Add(Label(value, text));
+            field.Children.Add(new TextBlock { Text = name, Width = 60, FontSize = 12, Foreground = Brush(V(t, "field_name_fg", dim)), Tag = "var field_name_fg text" });
+            field.Children.Add(Label(value, text, from: "var text-heading label_color"));
             fields.Children.Add(field);
         }
         detail.Children.Add(fields);
@@ -166,18 +179,20 @@ internal static partial class Preview
         fileHeader.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0),
-            Children = { Label("src/Greeter.cs", V(t, "label_color", text), 12, FontWeight.SemiBold), Badge("+2 −1", V(t, "file_ann_bg", dim.With(a: 0.2)), V(t, "file_ann_fg", text)) }
+            Children = { Label("src/Greeter.cs", V(t, "label_color", text), 12, FontWeight.SemiBold, "var label_color text-heading"),
+                Badge("+2 −1", V(t, "file_ann_bg", dim.With(a: 0.2)), V(t, "file_ann_fg", text), "var file_ann_bg", "var file_ann_fg") }
         });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 10, 0) };
-        actions.Children.Add(Button("Discard", V(t, "button_bg", dim.With(a: 0.3)), V(t, "button_fg", text)));
-        actions.Children.Add(Button("Stage", V(t, "highlighted_button_light_bg", V(t, "button_bg", dim.With(a: 0.3))), V(t, "highlighted_button_light_fg", text)));
+        actions.Children.Add(Button("Discard", V(t, "button_bg", dim.With(a: 0.3)), V(t, "button_fg", text)).From("var button_bg"));
+        actions.Children.Add(Button("Stage", V(t, "highlighted_button_light_bg", V(t, "button_bg", dim.With(a: 0.3))), V(t, "highlighted_button_light_fg", text))
+            .From("var highlighted_button_light_bg button_bg"));
         Grid.SetColumn(actions, 1);
         fileHeader.Children.Add(actions);
-        detail.Children.Add(Box(V(t, "file_header_bg", text.With(a: 0.08).Over(background)), fileHeader));
+        detail.Children.Add(Box(V(t, "file_header_bg", text.With(a: 0.08).Over(background)), fileHeader, from: "var file_header_bg"));
         detail.Children.Add(Box(V(t, "hunk_header_bg", text.With(a: 0.12).Over(background)),
-            Label("@@ -8,6 +8,7 @@ public class Greeter", V(t, "label_color", dim), 11), new Thickness(12, 5)));
+            Label("@@ -8,6 +8,7 @@ public class Greeter", V(t, "label_color", dim), 11, from: "var label_color text"), new Thickness(12, 5), "var hunk_header_bg"));
         if (colors != null) detail.Children.Add(Diff(colors));
-        var detailPanel = Box(V(t, "detail_panel_bg", background), detail);
+        var detailPanel = Box(V(t, "detail_panel_bg", background), detail, from: "var detail_panel_bg");
 
         var middle = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         middle.Children.Add(commitList);
@@ -190,8 +205,8 @@ internal static partial class Preview
         body.Children.Add(middle);
 
         var window = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        window.Children.Add(Box(V(t, "header_bg", background), header));
-        var tabBar = Box(V(t, "tab_bar_bg", V(t, "header_bg", background)), tabs);
+        window.Children.Add(Box(V(t, "header_bg", background), header, from: "var header_bg"));
+        var tabBar = Box(V(t, "tab_bar_bg", V(t, "header_bg", background)), tabs, from: "var tab_bar_bg header_bg");
         Grid.SetRow(tabBar, 1);
         window.Children.Add(tabBar);
         Grid.SetRow(body, 2);
@@ -219,15 +234,16 @@ internal static partial class Preview
         var text = V(t, "text_fg", V(t, "foreground", colors?.Foreground ?? Hex("#d8dee9")));
 
         var sideRows = new StackPanel { Margin = new Thickness(0, 10) };
-        sideRows.Children.Add(new Border { Padding = new Thickness(14, 4, 14, 8), Child = Label("FOLDERS", V(t, "sidebar_heading", text.With(a: 0.7)), 11, FontWeight.SemiBold) });
+        sideRows.Children.Add(new Border { Padding = new Thickness(14, 4, 14, 8), Child = Label("FOLDERS", V(t, "sidebar_heading", text.With(a: 0.7)), 11, FontWeight.SemiBold, "var sidebar_heading text_fg") });
         foreach (var (name, depth, selected) in new[] { ("▾ color-commentary", 0, false), ("▸ src", 1, false), ("Greeter.cs", 2, true), ("Preview.cs", 2, false), ("README.md", 1, false) })
             sideRows.Children.Add(new Border
             {
                 Padding = new Thickness(14 + depth * 14, 4, 14, 4),
-                Background = selected ? Brush(V(t, "sidebar_row_selected", text.With(a: 0.15))) : null,
-                Child = Label(name, selected ? V(t, "sidebar_label_selected", V(t, "sidebar_label", text)) : V(t, "sidebar_label", text))
+                Background = selected ? Brush(V(t, "sidebar_row_selected", text.With(a: 0.15))) : null, Tag = selected ? "var sidebar_row_selected" : null,
+                Child = Label(name, selected ? V(t, "sidebar_label_selected", V(t, "sidebar_label", text)) : V(t, "sidebar_label", text),
+                    from: selected ? "var sidebar_label_selected sidebar_label text_fg" : "var sidebar_label text_fg")
             });
-        var side = Box(V(t, "sidebar_bg", ui), sideRows);
+        var side = Box(V(t, "sidebar_bg", ui), sideRows, from: "var sidebar_bg ui_bg");
         side.Width = 190;
 
         var tabset = V(t, $"tabset_{shade}_bg", ui);
@@ -237,19 +253,28 @@ internal static partial class Preview
         tabs.Children.Add(new Border
         {
             Background = Brush(background), Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(6, 6, 0, 0), Margin = new Thickness(6, 4, 0, 0),
-            Child = Label("Greeter.cs", selectedLabel)
+            Child = Label("Greeter.cs", selectedLabel, from: light ? "var file_tab_selected_light_label_color" : "var file_tab_selected_label_color")
+        }.From("global background"));
+        tabs.Children.Add(new Border
+        {
+            Padding = new Thickness(16, 0), Margin = new Thickness(0, 4, 0, 0),
+            Child = Label("Preview.cs", otherLabel, from: light ? "var file_tab_unselected_light_label_color" : "var file_tab_unselected_label_color")
         });
-        tabs.Children.Add(new Border { Padding = new Thickness(16, 0), Margin = new Thickness(0, 4, 0, 0), Child = Label("Preview.cs", otherLabel) });
 
         var editor = colors == null ? (Control)new Border { Background = Brush(background) } : Editor(colors, highlightLine: 8, selectWord: ("name", 10));
         var status = Box(V(t, "status_bar_bg", ui), new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 20, Margin = new Thickness(12, 0), Height = 26,
-            Children = { Label("Line 9, Column 14", V(t, "status_bar_label_color", text), 11), Label("Spaces: 4", V(t, "status_bar_label_color", text), 11), Label("C#", V(t, "status_bar_label_color", text), 11) }
-        });
+            Children =
+            {
+                Label("Line 9, Column 14", V(t, "status_bar_label_color", text), 11, from: "var status_bar_label_color text_fg"),
+                Label("Spaces: 4", V(t, "status_bar_label_color", text), 11, from: "var status_bar_label_color text_fg"),
+                Label("C#", V(t, "status_bar_label_color", text), 11, from: "var status_bar_label_color text_fg")
+            }
+        }, from: "var status_bar_bg ui_bg");
 
         var right = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        right.Children.Add(Box(tabset, tabs));
+        right.Children.Add(Box(tabset, tabs, from: $"var tabset_{shade}_bg ui_bg"));
         Grid.SetRow(editor, 1);
         right.Children.Add(editor);
 
@@ -262,7 +287,7 @@ internal static partial class Preview
         window.Children.Add(body);
         Grid.SetRow(status, 1);
         window.Children.Add(status);
-        return new Border { Background = Brush(ui), Child = window };
+        return new Border { Background = Brush(ui), Child = window, Tag = "var ui_bg" };
     }
 
     // ---- Code ----
@@ -276,20 +301,24 @@ internal static partial class Preview
         for (var i = 0; i < lines.Length; i++)
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*") };
-            if (i == highlightLine && colors.Global("line_highlight") is { } current) row.Background = Brush(current);
+            if (i == highlightLine && colors.Global("line_highlight") is { } current)
+            {
+                row.Background = Brush(current);
+                row.Tag = "global line_highlight";
+            }
             row.Children.Add(new TextBlock
             {
                 Text = (i + 1).ToString(), FontFamily = Mono, FontSize = 13, Foreground = Brush(gutter),
-                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 12, 1)
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 12, 1), Tag = "global gutter_foreground"
             });
             var code = colors.Line(lines[i].TrimEnd('\r'), "source.cs", i == selectWord.Line ? selectWord.Word : null);
             if (i == highlightLine)
-                code.Inlines!.Add(new InlineUIContainer(new Border { Width = 2, Height = 16, Background = Brush(colors.Global("caret") ?? colors.Foreground) }));
+                code.Inlines!.Add(new InlineUIContainer(new Border { Width = 2, Height = 16, Background = Brush(colors.Global("caret") ?? colors.Foreground), Tag = "global caret" }));
             Grid.SetColumn(code, 1);
             row.Children.Add(code);
             stack.Children.Add(row);
         }
-        return new Border { Background = Brush(colors.Background), Child = stack };
+        return new Border { Background = Brush(colors.Background), Child = stack, Tag = "global background" };
     }
 
     private static Control Diff(Highlighter colors)
@@ -307,10 +336,15 @@ internal static partial class Preview
         {
             var baseScope = scope.Length == 0 ? "source.cs" : $"source.cs {scope}";
             var code = colors.Line(mark + " " + line, baseScope, null);
-            var back = scope.Length == 0 ? (Rgba?)null : colors.Style(baseScope).Background;
-            stack.Children.Add(new Border { Background = back is { } b ? Brush(b) : null, Padding = new Thickness(12, 0), Child = code });
+            var style = colors.Style(baseScope);
+            var back = scope.Length == 0 ? null : style.Background;
+            stack.Children.Add(new Border
+            {
+                Background = back is { } b ? Brush(b) : null, Padding = new Thickness(12, 0), Child = code,
+                Tag = back != null && style.BackRule >= 0 ? $"rule {style.BackRule} background" : null
+            });
         }
-        return new Border { Background = Brush(colors.Background), Child = stack };
+        return new Border { Background = Brush(colors.Background), Child = stack, Tag = "global background" };
     }
 
     // Turns code into colored text with the scheme's rules, the way Sublime's syntax highlighting would.
@@ -320,28 +354,31 @@ internal static partial class Preview
         private static readonly HashSet<string> Modifiers = ["public", "private", "static", "const", "readonly"];
         private static readonly HashSet<string> Types = ["int", "string", "void", "var", "bool"];
         private readonly IReadOnlyList<SchemeRule> _rules = scheme.ResolvedRules();
-        private readonly Dictionary<string, (Rgba Foreground, Rgba? Background, string Style)> _styles = [];
+        private readonly Dictionary<string, (Rgba Foreground, Rgba? Background, string Style, int ForeRule, int BackRule)> _styles = [];
 
         public Rgba Background { get; } = scheme.Global("background") ?? new Rgba(255, 255, 255);
         public Rgba Foreground { get; } = scheme.Global("foreground") ?? new Rgba(0, 0, 0);
         public Rgba? Global(string name) => scheme.Global(name);
 
         // The best rule for each property, the later rule winning a tie, as in Sublime.
-        public (Rgba Foreground, Rgba? Background, string Style) Style(string scope)
+        // Also which rule gave the text and background colors, or -1.
+        public (Rgba Foreground, Rgba? Background, string Style, int ForeRule, int BackRule) Style(string scope)
         {
             if (_styles.TryGetValue(scope, out var known)) return known;
             double fgScore = -1, bgScore = -1, styleScore = -1;
             Rgba? fg = null, bg = null;
             string? style = null;
-            foreach (var rule in _rules)
+            int foreRule = -1, backRule = -1;
+            for (var i = 0; i < _rules.Count; i++)
             {
+                var rule = _rules[i];
                 var score = ScopeSelector.Score(rule.Scope, scope);
                 if (score < 0) continue;
-                if (rule.Foreground != null && score >= fgScore) (fgScore, fg) = (score, rule.Foreground);
-                if (rule.Background != null && score >= bgScore) (bgScore, bg) = (score, rule.Background);
+                if (rule.Foreground != null && score >= fgScore) (fgScore, fg, foreRule) = (score, rule.Foreground, i);
+                if (rule.Background != null && score >= bgScore) (bgScore, bg, backRule) = (score, rule.Background, i);
                 if (rule.FontStyle != null && score >= styleScore) (styleScore, style) = (score, rule.FontStyle);
             }
-            return _styles[scope] = (fg ?? Foreground, bg, style ?? "");
+            return _styles[scope] = (fg ?? Foreground, bg, style ?? "", foreRule, backRule);
         }
 
         public TextBlock Line(string line, string baseScope, string? selectWord)
@@ -356,8 +393,9 @@ internal static partial class Preview
                 var token = tokens[i];
                 var next = tokens.Skip(i + 1).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
                 var scope = $"{baseScope} {ScopeOf(token, previous, next)}".Trim();
-                var (fg, bg, style) = Style(scope);
+                var (fg, bg, style, foreRule, _) = Style(scope);
                 var run = new Run(token) { Foreground = Brush(fg) };
+                run.SetValue(RunSourceProperty, foreRule >= 0 ? $"rule {foreRule}" : "global foreground");
                 if (bg is { } b && !baseScope.Contains("diff.")) run.Background = Brush(b);
                 if (style.Contains("italic")) run.FontStyle = FontStyle.Italic;
                 if (style.Contains("bold")) run.FontWeight = FontWeight.Bold;
@@ -365,6 +403,7 @@ internal static partial class Preview
                 if (token == selectWord && selection is { } s)
                 {
                     run.Background = Brush(s);
+                    run.SetValue(RunSourceProperty, "global selection");
                     if (selectionText is { } st) run.Foreground = Brush(st);
                 }
                 block.Inlines!.Add(run);
