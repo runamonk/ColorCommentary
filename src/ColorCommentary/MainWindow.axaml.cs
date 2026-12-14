@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -9,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ColorCommentary.Core;
 
 namespace ColorCommentary;
@@ -65,6 +67,7 @@ public partial class MainWindow : Window
         FilterBox.TextChanged += (_, _) => BuildRows();
         ChangedOnly.IsCheckedChanged += (_, _) => BuildRows();
         OwnOnly.IsCheckedChanged += (_, _) => BuildRows();
+        PreviewHost.AddHandler(PointerPressedEvent, (_, e) => FindFromPreview(e), RoutingStrategies.Tunnel);
         KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.F5) Reload();
@@ -235,7 +238,8 @@ public partial class MainWindow : Window
             if (ChangedOnly.IsChecked == true && !entry.Changed) continue;
             if (OwnOnly.IsChecked == true && entry.Inherited && !entry.Changed) continue;
             if (filter.Length > 0 && !entry.Label.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !entry.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) && !entry.Expression.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                !entry.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) && !entry.Expression.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
+                !VariableNotes.Describe(_doc.Kind, entry.Section, entry.Key).Contains(filter, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (entry.Section != section)
             {
@@ -255,7 +259,7 @@ public partial class MainWindow : Window
 
     private Grid BuildRow(Entry entry)
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("34,200,*,30"), Margin = new Thickness(0, 2) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("220,34,190,*,30"), Margin = new Thickness(0, 2) };
         var swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1) };
         swatch.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
         // Fonts, options and half-expressions get no swatch.
@@ -271,6 +275,12 @@ public partial class MainWindow : Window
         ToolTip.SetTip(label, entry.Section == Section.Rules
             ? $"{entry.Label}\nScope: {((System.Text.Json.Nodes.JsonObject)_doc!.Rules[entry.Rule]!)["scope"]}\n{entry.Key}"
             : entry.Inherited ? $"{entry.Key}\nFrom {Path.GetFileNameWithoutExtension(_doc!.Extends)}" : entry.Key);
+        // What it's for, in plain words, on the left.
+        var note = new TextBlock
+        {
+            Text = VariableNotes.Describe(_doc!.Kind, entry.Section, entry.Key),
+            FontSize = 11.5, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0),
+        };
         var box = new TextBox { Text = entry.Expression, FontFamily = Mono, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 4) };
         Avalonia.Automation.AutomationProperties.SetName(box, entry.Key);
         var revert = new Button { Content = "↺", Classes = { "quiet" }, Padding = new Thickness(6, 2), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
@@ -284,9 +294,11 @@ public partial class MainWindow : Window
         };
         revert.Click += (_, _) => box.Text = entry.Original;
         pick.Click += (_, _) => ShowPicker(entry, pick, box);
-        Grid.SetColumn(label, 1);
-        Grid.SetColumn(box, 2);
-        Grid.SetColumn(revert, 3);
+        Grid.SetColumn(pick, 1);
+        Grid.SetColumn(label, 2);
+        Grid.SetColumn(box, 3);
+        Grid.SetColumn(revert, 4);
+        grid.Children.Add(note);
         grid.Children.Add(pick);
         grid.Children.Add(label);
         grid.Children.Add(box);
@@ -501,6 +513,92 @@ public partial class MainWindow : Window
     }
 
     private void Log(string text) => StatusText.Text = text;
+
+    // Clicking the preview finds the entry behind what was clicked: the preview tags each piece with where its color comes from.
+    private void FindFromPreview(PointerPressedEventArgs e)
+    {
+        if (_doc == null || !e.GetCurrentPoint(PreviewHost).Properties.IsLeftButtonPressed) return;
+        string? source = null;
+        for (var v = e.Source as Visual; v != null && v != PreviewHost && source == null; v = v.GetVisualParent())
+        {
+            if (v is TextBlock { Inlines.Count: > 0 } block)
+                source = RunSource(block, e.GetPosition(block));
+            if (source == null && v is Control { Tag: string tag } && tag.Split(' ')[0] is "var" or "global" or "rule")
+                source = tag;
+        }
+        if (source == null) return;
+
+        var parts = source.Split(' ');
+        Entry? entry = null;
+        if (parts[0] == "var")
+        {
+            if (_doc.Kind != ThemeKind.UiTheme) return;
+            entry = parts.Skip(1).Select(n => _doc.Entries.FirstOrDefault(x => x.Section == Section.Variables && x.Key == n)).FirstOrDefault(x => x != null);
+            if (entry == null)
+            {
+                Log($"This theme doesn't set {parts[1]}, so the preview shows a stand-in color there.");
+                return;
+            }
+        }
+        else if (_doc.Kind != ThemeKind.ColorScheme)
+        {
+            Log("That color comes from the color scheme. Pick Color schemes to change it.");
+            return;
+        }
+        else if (parts[0] == "global")
+            entry = _doc.Entries.FirstOrDefault(x => x.Section == Section.Globals && x.Key == parts[1]);
+        else if (int.TryParse(parts[1], out var rule))
+        {
+            var key = parts.Length > 2 ? parts[2] : "foreground";
+            entry = _doc.Entries.FirstOrDefault(x => x.Section == Section.Rules && x.Rule == rule && x.Key == key);
+        }
+        if (entry == null)
+        {
+            Log($"This scheme doesn't set {parts[^1]}, so the preview shows a stand-in color there.");
+            return;
+        }
+        GoTo(entry);
+    }
+
+    // The tag of the run under the pointer in a line of code.
+    private static string? RunSource(TextBlock block, Point point)
+    {
+        var at = block.TextLayout.HitTestPoint(point).TextPosition;
+        var start = 0;
+        foreach (var inline in block.Inlines!)
+        {
+            var length = inline is Run run ? run.Text?.Length ?? 0 : 1;
+            if (at < start + length) return inline.GetValue(Preview.RunSourceProperty);
+            start += length;
+        }
+        return null;
+    }
+
+    private void GoTo(Entry entry)
+    {
+        if (!_rows.Any(r => r.Entry == entry))
+        {
+            // Hidden by the filter or a checkbox: show everything.
+            FilterBox.Text = "";
+            ChangedOnly.IsChecked = false;
+            OwnOnly.IsChecked = false;
+        }
+        // After the list has been rebuilt and laid out.
+        Dispatcher.UIThread.Post(() =>
+        {
+            var row = _rows.FirstOrDefault(r => r.Entry == entry);
+            if (row == null) return;
+            var line = (Grid)row.Box.Parent!;
+            // Put it in the middle of the list rather than at an edge.
+            var top = line.TranslatePoint(new Point(0, 0), RowsPanel)?.Y ?? 0;
+            RowsScroll.Offset = new Vector(RowsScroll.Offset.X, Math.Max(0, top - (RowsScroll.Viewport.Height - line.Bounds.Height) / 2));
+            row.Box.Focus();
+            line.Background = new SolidColorBrush(Color.FromArgb(70, 80, 150, 255));
+            DispatcherTimer.RunOnce(() => line.Background = null, TimeSpan.FromMilliseconds(1200));
+        }, DispatcherPriority.Loaded);
+        var name = entry.Section == Section.Rules ? $"{entry.Label} · {entry.Key}" : entry.Key;
+        Log($"{name}: {VariableNotes.Describe(_doc!.Kind, entry.Section, entry.Key)}");
+    }
 
     private void Save(CommentarySettings settings)
     {

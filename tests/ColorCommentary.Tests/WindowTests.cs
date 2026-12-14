@@ -123,6 +123,42 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ClickingThePreviewFindsWhereThatColorIsSet()
+    {
+        var window = new MainWindow();
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        // Even when the filter hides it.
+        Find<TextBox>(window, "FilterBox").Text = "font";
+        Dispatcher.UIThread.RunJobs();
+        var host = Find<Border>(window, "PreviewHost");
+        window.UpdateLayout();
+
+        var header = host.GetVisualDescendants().OfType<Border>().First(b => b.Tag as string == "var header_bg");
+        var headerAt = header.TranslatePoint(new Point(header.Bounds.Width / 2, 3), window)!.Value;
+        window.MouseDown(headerAt, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(headerAt, Avalonia.Input.MouseButton.Left);
+        Settle();
+        Assert.Equal("", Find<TextBox>(window, "FilterBox").Text);
+        Assert.True(Box(window, "header_bg").IsFocused);
+        Assert.StartsWith("header_bg: ", Find<TextBlock>(window, "StatusText").Text);
+
+        // In a color scheme, a piece of code finds the rule that colors it.
+        Find<ComboBox>(window, "KindBox").SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        var comment = host.GetVisualDescendants().OfType<TextBlock>()
+            .First(t => t.Inlines?.OfType<Avalonia.Controls.Documents.Run>().FirstOrDefault()?.Text?.StartsWith("//") == true);
+        var commentAt = comment.TranslatePoint(new Point(4, comment.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(commentAt, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(commentAt, Avalonia.Input.MouseButton.Left);
+        Settle();
+        Assert.StartsWith("comment · foreground: ", Find<TextBlock>(window, "StatusText").Text);
+        Assert.Equal("#808080", (window.FocusManager?.GetFocusedElement() as TextBox)?.Text);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void NewMakesAThemeAndSchemeFromAPaletteAndSwitchesToThem()
     {
         // Checked today already, so the dialog doesn't go to the network.

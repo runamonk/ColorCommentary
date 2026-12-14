@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="ColorCommentary.MainWindow"
         Icon="/Assets/ColorCommentary.ico"
-        Title="Color Commentary" Width="1320" Height="840" MinWidth="960" MinHeight="560" WindowStartupLocation="CenterScreen"
+        Title="Color Commentary" Width="1480" Height="840" MinWidth="1140" MinHeight="560" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource AppSurfaceBrush}">
   <Grid RowDefinitions="Auto,*,40">
     <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="16,14,16,10">
@@ -23,10 +23,10 @@
       </StackPanel>
     </Grid>
 
-    <Grid Grid.Row="1" ColumnDefinitions="580,6,*" Margin="16,0,16,12">
+    <Grid Grid.Row="1" ColumnDefinitions="800,6,*" Margin="16,0,16,12">
       <Grid RowDefinitions="Auto,Auto,*">
         <Grid ColumnDefinitions="*,Auto,Auto">
-          <TextBox x:Name="FilterBox" PlaceholderText="Filter by name or value" AutomationProperties.Name="Filter" />
+          <TextBox x:Name="FilterBox" PlaceholderText="Filter by name, value or what it's for" AutomationProperties.Name="Filter" />
           <CheckBox x:Name="ChangedOnly" Grid.Column="1" Content="Changed" Margin="10,0,0,0" ToolTip.Tip="Show only what you've changed" />
           <CheckBox x:Name="OwnOnly" Grid.Column="2" Content="This theme's own" Margin="6,0,0,0"
                     ToolTip.Tip="Hide what it takes unchanged from the theme it extends" />
@@ -46,7 +46,7 @@
                     AutomationProperties.Name="Preview with color scheme"
                     ToolTip.Tip="UI themes take some colors from the color scheme. This is the one the program uses with this theme." />
         </Grid>
-        <Border x:Name="PreviewHost" Grid.Row="1" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" />
+        <Border x:Name="PreviewHost" Grid.Row="1" Cursor="Hand" ToolTip.Tip="Click anything here to find the color behind it" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" />
       </Grid>
     </Grid>
 
