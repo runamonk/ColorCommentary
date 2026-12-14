@@ -68,6 +68,8 @@ public partial class MainWindow : Window
         ChangedOnly.IsCheckedChanged += (_, _) => BuildRows();
         OwnOnly.IsCheckedChanged += (_, _) => BuildRows();
         PreviewHost.AddHandler(PointerPressedEvent, (_, e) => FindFromPreview(e), RoutingStrategies.Tunnel);
+        PreviewHost.AddHandler(PointerMovedEvent, (_, e) => ShowHotspot(e), RoutingStrategies.Tunnel);
+        PreviewHost.PointerExited += (_, _) => HideHotspot();
         KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.F5) Reload();
@@ -233,6 +235,7 @@ public partial class MainWindow : Window
         if (_doc == null) return;
         var filter = FilterBox.Text?.Trim() ?? "";
         Section? section = null;
+        var placeholders = false;
         foreach (var entry in _doc.Entries)
         {
             if (ChangedOnly.IsChecked == true && !entry.Changed) continue;
@@ -248,6 +251,16 @@ public partial class MainWindow : Window
                 {
                     Text = section switch { Section.Globals => "GLOBALS", Section.Rules => "RULES", _ => "VARIABLES" },
                     FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(2, RowsPanel.Children.Count == 0 ? 4 : 16, 0, 6)
+                });
+                placeholders = false;
+            }
+            if (entry.Placeholder && !placeholders)
+            {
+                placeholders = true;
+                RowsPanel.Children.Add(new TextBlock
+                {
+                    Text = "NOT IN THIS THEME YET  ·  give one a value and save to add it",
+                    FontSize = 12, FontWeight = FontWeight.SemiBold, Opacity = 0.6, Margin = new Thickness(2, 16, 0, 6)
                 });
             }
             RowsPanel.Children.Add(BuildRow(entry));
@@ -270,7 +283,8 @@ public partial class MainWindow : Window
         {
             Text = entry.Section == Section.Rules ? $"{entry.Label}  ·  {entry.Key}" : entry.Key,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 8, 0),
-            Opacity = entry.Inherited ? 0.6 : 1,
+            Opacity = entry.Inherited || entry.Placeholder ? 0.6 : 1,
+            FontStyle = entry.Placeholder ? FontStyle.Italic : FontStyle.Normal,
         };
         ToolTip.SetTip(label, entry.Section == Section.Rules
             ? $"{entry.Label}\nScope: {((System.Text.Json.Nodes.JsonObject)_doc!.Rules[entry.Rule]!)["scope"]}\n{entry.Key}"
@@ -281,10 +295,11 @@ public partial class MainWindow : Window
             Text = VariableNotes.Describe(_doc!.Kind, entry.Section, entry.Key),
             FontSize = 11.5, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0),
         };
-        var box = new TextBox { Text = entry.Expression, FontFamily = Mono, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 4) };
+        var box = new TextBox { Text = entry.Expression, FontFamily = Mono, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 4), VerticalAlignment = VerticalAlignment.Center,
+            PlaceholderText = entry.Placeholder ? $"not set  ·  e.g. {entry.Hint}" : null };
         Avalonia.Automation.AutomationProperties.SetName(box, entry.Key);
         var revert = new Button { Content = "↺", Classes = { "quiet" }, Padding = new Thickness(6, 2), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(revert, "Back to " + entry.Original);
+        ToolTip.SetTip(revert, entry.Placeholder ? "Leave it out" : "Back to " + entry.Original);
         box.TextChanged += (_, _) =>
         {
             if (box.Text == entry.Expression) return;
@@ -309,7 +324,7 @@ public partial class MainWindow : Window
 
     private void ShowPicker(Entry entry, Button pick, TextBox box)
     {
-        var start = _doc!.TryColor(entry.Expression, out var current, out _) ? current : new Rgba(128, 128, 128);
+        var start = _doc!.TryColor(entry.Unset ? entry.Hint : entry.Expression, out var current, out _) ? current : new Rgba(128, 128, 128);
         var view = new ColorView
         {
             Color = ToColor(start), IsAlphaEnabled = true, IsColorPaletteVisible = false, Width = 360, Height = 420,
@@ -338,7 +353,13 @@ public partial class MainWindow : Window
         foreach (var row in _rows)
         {
             var entry = row.Entry;
-            if (_doc.TryColor(entry.Expression, out var color, out var error))
+            if (entry.Unset)
+            {
+                row.Swatch.Background = null;
+                row.Box.ClearValue(TextBox.BorderBrushProperty);
+                ToolTip.SetTip(row.Box, "Not in this theme. Type a value and save to add it.");
+            }
+            else if (_doc.TryColor(entry.Expression, out var color, out var error))
             {
                 row.Swatch.Background = new SolidColorBrush(ToColor(color));
                 row.Box.ClearValue(TextBox.BorderBrushProperty);
@@ -371,6 +392,7 @@ public partial class MainWindow : Window
     private void DrawPreview()
     {
         if (_doc == null || _install == null) return;
+        HideHotspot();
         try { PreviewHost.Child = Preview.Build(_doc, _scheme, _install.Product); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
         { PreviewHost.Child = new TextBlock { Text = "The preview couldn't be drawn: " + e.Message, Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap }; }
@@ -514,61 +536,114 @@ public partial class MainWindow : Window
 
     private void Log(string text) => StatusText.Text = text;
 
+    private const string PreviewTip = "Click anything here to find the color behind it";
+
     // Clicking the preview finds the entry behind what was clicked: the preview tags each piece with where its color comes from.
     private void FindFromPreview(PointerPressedEventArgs e)
     {
-        if (_doc == null || !e.GetCurrentPoint(PreviewHost).Properties.IsLeftButtonPressed) return;
-        string? source = null;
-        for (var v = e.Source as Visual; v != null && v != PreviewHost && source == null; v = v.GetVisualParent())
-        {
-            if (v is TextBlock { Inlines.Count: > 0 } block)
-                source = RunSource(block, e.GetPosition(block));
-            if (source == null && v is Control { Tag: string tag } && tag.Split(' ')[0] is "var" or "global" or "rule")
-                source = tag;
-        }
-        if (source == null) return;
+        if (_doc == null || !e.GetCurrentPoint(PreviewHost).Properties.IsLeftButtonPressed || Hotspot(e) is not { } spot) return;
+        if (EntryFor(spot.Source, out var why) is { } entry) GoTo(entry);
+        else if (why.Length > 0) Log(why);
+    }
 
+    // Outlines what's under the mouse and says what it is, so it's clear what a click will find.
+    private void ShowHotspot(PointerEventArgs e)
+    {
+        if (_doc == null || Hotspot(e) is not { } spot)
+        {
+            HideHotspot();
+            return;
+        }
+        var entry = EntryFor(spot.Source, out var why);
+        string tip;
+        if (entry == null) tip = why;
+        else
+        {
+            var name = entry.Section == Section.Rules ? $"{entry.Label} · {entry.Key}" : entry.Key;
+            tip = $"{name}\n{VariableNotes.Describe(_doc.Kind, entry.Section, entry.Key)}\n" +
+                  (entry.Unset ? "Not in this theme yet. Click to add it." : "Click to edit it.");
+        }
+        if (tip.Length == 0)
+        {
+            HideHotspot();
+            return;
+        }
+        Canvas.SetLeft(HoverBox, spot.Area.X - 2);
+        Canvas.SetTop(HoverBox, spot.Area.Y - 2);
+        HoverBox.Width = spot.Area.Width + 4;
+        HoverBox.Height = spot.Area.Height + 4;
+        HoverBox.IsVisible = true;
+        PreviewHost.Cursor = new Cursor(StandardCursorType.Hand);
+        if (ToolTip.GetTip(PreviewHost) as string != tip) ToolTip.SetTip(PreviewHost, tip);
+    }
+
+    private void HideHotspot()
+    {
+        HoverBox.IsVisible = false;
+        PreviewHost.Cursor = Cursor.Default;
+        if (ToolTip.GetTip(PreviewHost) as string != PreviewTip) ToolTip.SetTip(PreviewHost, PreviewTip);
+    }
+
+    // The tagged piece of the preview under the pointer, and where it is on the hover layer.
+    private (string Source, Rect Area)? Hotspot(PointerEventArgs e)
+    {
+        for (var v = e.Source as Visual; v != null && v != PreviewHost; v = v.GetVisualParent())
+        {
+            if (v is TextBlock { Inlines.Count: > 0 } block && RunAt(block, e.GetPosition(block)) is { } run)
+            {
+                var rects = block.TextLayout.HitTestTextRange(run.Start, run.Length).ToList();
+                if (rects.Count > 0 && block.TranslatePoint(new Point(0, 0), HoverLayer) is { } at)
+                {
+                    var area = rects.Aggregate((a, b) => a.Union(b));
+                    return (run.Source, area.Translate(new Vector(at.X, at.Y)));
+                }
+            }
+            if (v is Control { Tag: string tag } control && tag.Split(' ')[0] is "var" or "global" or "rule" &&
+                control.TranslatePoint(new Point(0, 0), HoverLayer) is { } corner)
+                return (tag, new Rect(corner, control.Bounds.Size));
+        }
+        return null;
+    }
+
+    // The entry a tagged piece comes from, or why there isn't one to go to.
+    private Entry? EntryFor(string source, out string why)
+    {
+        why = "";
         var parts = source.Split(' ');
         Entry? entry = null;
         if (parts[0] == "var")
         {
-            if (_doc.Kind != ThemeKind.UiTheme) return;
+            if (_doc!.Kind != ThemeKind.UiTheme) return null;
             entry = parts.Skip(1).Select(n => _doc.Entries.FirstOrDefault(x => x.Section == Section.Variables && x.Key == n)).FirstOrDefault(x => x != null);
-            if (entry == null)
-            {
-                Log($"This theme doesn't set {parts[1]}, so the preview shows a stand-in color there.");
-                return;
-            }
+            if (entry == null) why = $"This theme doesn't set {parts[1]}, so the preview shows a stand-in color there.";
+            return entry;
         }
-        else if (_doc.Kind != ThemeKind.ColorScheme)
+        if (_doc!.Kind != ThemeKind.ColorScheme)
         {
-            Log("That color comes from the color scheme. Pick Color schemes to change it.");
-            return;
+            why = "That color comes from the color scheme. Pick Color schemes to change it.";
+            return null;
         }
-        else if (parts[0] == "global")
+        if (parts[0] == "global")
             entry = _doc.Entries.FirstOrDefault(x => x.Section == Section.Globals && x.Key == parts[1]);
         else if (int.TryParse(parts[1], out var rule))
         {
             var key = parts.Length > 2 ? parts[2] : "foreground";
             entry = _doc.Entries.FirstOrDefault(x => x.Section == Section.Rules && x.Rule == rule && x.Key == key);
         }
-        if (entry == null)
-        {
-            Log($"This scheme doesn't set {parts[^1]}, so the preview shows a stand-in color there.");
-            return;
-        }
-        GoTo(entry);
+        if (entry == null) why = $"This scheme doesn't set {parts[^1]}, so the preview shows a stand-in color there.";
+        return entry;
     }
 
-    // The tag of the run under the pointer in a line of code.
-    private static string? RunSource(TextBlock block, Point point)
+    // The tagged run of code under the pointer, and where it sits in the line's text.
+    private static (string Source, int Start, int Length)? RunAt(TextBlock block, Point point)
     {
         var at = block.TextLayout.HitTestPoint(point).TextPosition;
         var start = 0;
         foreach (var inline in block.Inlines!)
         {
             var length = inline is Run run ? run.Text?.Length ?? 0 : 1;
-            if (at < start + length) return inline.GetValue(Preview.RunSourceProperty);
+            if (at < start + length)
+                return inline.GetValue(Preview.RunSourceProperty) is { } source ? (source, start, length) : null;
             start += length;
         }
         return null;

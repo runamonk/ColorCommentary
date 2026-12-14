@@ -20,7 +20,7 @@ public class ThemeDocumentTests
         t.Loose("Dracula", "Dracula.sublime-theme", """{ "extends": "Merge.sublime-theme", "variables": { "bg": "var(--background)", "pink": "#ff80bf" } }""");
         var doc = ThemeDocument.Load(t.Install, "Dracula.sublime-theme");
         Assert.Equal("Merge.sublime-theme", doc.Extends);
-        Assert.Equal(["fg", "accent", "font_face", "edge", "bg", "pink"], doc.Entries.Select(e => e.Key));
+        Assert.Equal(["fg", "accent", "font_face", "edge", "bg", "pink"], doc.Entries.Where(e => !e.Placeholder).Select(e => e.Key));
         Assert.True(doc.Entries.Single(e => e.Key == "fg").Inherited);
         Assert.False(doc.Entries.Single(e => e.Key == "bg").Inherited);
         Assert.Equal("rgb(255, 0, 0)", doc.Entries.Single(e => e.Key == "edge").Expression);

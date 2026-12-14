@@ -46,7 +46,11 @@
                     AutomationProperties.Name="Preview with color scheme"
                     ToolTip.Tip="UI themes take some colors from the color scheme. This is the one the program uses with this theme." />
         </Grid>
-        <Border x:Name="PreviewHost" Grid.Row="1" Cursor="Hand" ToolTip.Tip="Click anything here to find the color behind it" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" />
+        <Border x:Name="PreviewHost" Grid.Row="1" ToolTip.Tip="Click anything here to find the color behind it" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" />
+        <!-- Outlines the piece of the preview under the mouse. -->
+        <Canvas x:Name="HoverLayer" Grid.Row="1" IsHitTestVisible="False" ClipToBounds="True">
+          <Border x:Name="HoverBox" IsVisible="False" BorderBrush="#FFC800" BorderThickness="2" CornerRadius="3" Background="#22FFC800" BoxShadow="0 0 0 1 #000000" />
+        </Canvas>
       </Grid>
     </Grid>
 
