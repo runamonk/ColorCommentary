@@ -93,6 +93,35 @@ public class PaletteTests
         }
     }
 
+    // Every colored piece of every preview says where its color comes from, so clicking it finds that entry.
+    // Thin lines are the exception: they sit in a wider tagged strip so they can be pointed at.
+    [Theory]
+    [InlineData(SublimeProduct.Merge)]
+    [InlineData(SublimeProduct.Text)]
+    public void EveryColoredPieceOfThePreviewCanBeClicked(SublimeProduct product)
+    {
+        using var t = WithBuiltIns(product);
+        DefaultThemes.Materialize(t.Install, DefaultThemes.All);
+        static bool Tagged(object? tag) => tag is string s && s.Split(' ')[0] is "var" or "global" or "rule";
+        static bool Colored(Avalonia.Media.IBrush? brush) => brush is Avalonia.Media.ISolidColorBrush { Color.A: > 0 };
+        foreach (var palette in DefaultThemes.All)
+        {
+            var theme = ThemeDocument.Load(t.Install, palette.Name + ".sublime-theme");
+            var scheme = ThemeDocument.Load(t.Install, palette.Name + ".sublime-color-scheme");
+            theme.SchemeValues = scheme.ThemeValues();
+            foreach (var (what, preview) in new[] { ("theme", Preview.Build(theme, scheme, product)), ("scheme", Preview.Build(scheme, null, product)) })
+                foreach (var piece in Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(preview).Prepend(preview).OfType<Avalonia.Controls.Control>())
+                {
+                    var where = $"{palette.Name} {product} {what}: {piece.GetType().Name} {(piece as Avalonia.Controls.TextBlock)?.Text}";
+                    var background = piece switch { Avalonia.Controls.Border b => b.Background, Avalonia.Controls.Panel p => p.Background, _ => null };
+                    if (Colored(background) && !Tagged(piece.Tag))
+                        Assert.True(piece.Width <= 1 && Tagged((piece.Parent as Avalonia.Controls.Control)?.Tag), where);
+                    if (piece is Avalonia.Controls.TextBlock text && text.IsSet(Avalonia.Controls.TextBlock.ForegroundProperty) && !Tagged(text.Tag))
+                        Assert.True(text.Inlines?.Count > 0 && text.Inlines.All(i => Tagged(i.GetValue(Preview.RunSourceProperty))), where);
+                }
+        }
+    }
+
     // Code stays readable on the background and on diff lines, with Merge's foreground_adjust applied there,
     // and deleted lines look red. Rosé Pine has no green, so its additions are its own blue-green.
     [Fact]

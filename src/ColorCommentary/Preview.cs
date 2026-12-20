@@ -74,9 +74,9 @@ internal static partial class Preview
         var panel = new StackPanel { Spacing = 0 };
         panel.Children.Add(Editor(colors, highlightLine: 8, selectWord: ("name", 10)));
         panel.Children.Add(Box(colors.Background, Label(product == SublimeProduct.Merge ? "  A diff, as Sublime Merge shows it" : "  A diff",
-            colors.Foreground.With(a: 0.55), 11), new Thickness(0, 10, 0, 4)));
+            colors.Foreground.With(a: 0.55), 11, from: "global foreground"), new Thickness(0, 10, 0, 4), "global background"));
         panel.Children.Add(Diff(colors));
-        return new Border { Background = Brush(colors.Background), Child = new ScrollViewer { Content = panel } };
+        return new Border { Background = Brush(colors.Background), Child = new ScrollViewer { Content = panel }, Tag = "global background" };
     }
 
     // ---- Sublime Merge ----
@@ -109,22 +109,23 @@ internal static partial class Preview
             var face = new Border
             {
                 Padding = new Thickness(12, 0), Child = tab, Background = Brush(open ? V(t, "repository_tab_selected_bg", headerBg) : repoBar),
-                BorderBrush = Brush(tabEdge), BorderThickness = open && accent != null ? new Thickness(0) : new Thickness(0, 0, 1, 0),
                 Tag = open ? "var repository_tab_selected_bg header_bg" : "var repository_tab_bar_bg"
             };
-            if (!open)
+            // The lines at a tab's sides are their own pieces, a little wider than the line, so they can be pointed at and clicked.
+            Border Line(HorizontalAlignment side, Rgba? color, string from) => new()
             {
-                repoTabs.Children.Add(face);
-                continue;
-            }
-            // The open tab's edges are their own pieces, a little wider than the line, so they can be pointed at and clicked.
-            // They're there even when the theme doesn't set them, so hovering says how to add them.
-            Border Edge(HorizontalAlignment side) => new()
-            {
-                Width = 5, HorizontalAlignment = side, Background = Brushes.Transparent, Tag = "var repository_tab_selected_edge",
-                Child = new Border { Width = 1, HorizontalAlignment = side, Background = accent is { } a ? Brush(a) : null }
+                Width = 5, HorizontalAlignment = side, Background = Brushes.Transparent, Tag = from,
+                Child = new Border { Width = 1, HorizontalAlignment = side, Background = color is { } c ? Brush(c) : null }
             };
-            repoTabs.Children.Add(new Grid { Children = { face, Edge(HorizontalAlignment.Left), Edge(HorizontalAlignment.Right) } });
+            var cell = new Grid { Children = { face } };
+            if (open)
+            {
+                // There even when the theme doesn't set them, so hovering says how to add them.
+                cell.Children.Add(Line(HorizontalAlignment.Left, accent, "var repository_tab_selected_edge"));
+                cell.Children.Add(Line(HorizontalAlignment.Right, accent ?? tabEdge, "var repository_tab_selected_edge"));
+            }
+            else cell.Children.Add(Line(HorizontalAlignment.Right, tabEdge, "var repository_tab_bar_border_bg"));
+            repoTabs.Children.Add(cell);
         }
         repoTabs.Children.Add(new Border { Padding = new Thickness(10, 0), Child = Label("▾   +", icon.With(a: 0.6), 12, from: "var icon_button_fg") });
 
@@ -256,9 +257,9 @@ internal static partial class Preview
                 Badge("+2 −1", V(t, "file_ann_bg", dim.With(a: 0.2)), V(t, "file_ann_fg", text), "var file_ann_bg", "var file_ann_fg") }
         });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 10, 0) };
-        actions.Children.Add(Button("Discard", V(t, "button_bg", dim.With(a: 0.3)), V(t, "button_fg", text)).From("var button_bg"));
-        actions.Children.Add(Button("Stage", V(t, "highlighted_button_light_bg", V(t, "button_bg", dim.With(a: 0.3))), V(t, "highlighted_button_light_fg", text))
-            .From("var highlighted_button_light_bg button_bg"));
+        actions.Children.Add(Button("Discard", V(t, "button_bg", dim.With(a: 0.3)), V(t, "button_fg", text), "var button_fg").From("var button_bg"));
+        actions.Children.Add(Button("Stage", V(t, "highlighted_button_light_bg", V(t, "button_bg", dim.With(a: 0.3))), V(t, "highlighted_button_light_fg", text),
+            "var highlighted_button_light_fg").From("var highlighted_button_light_bg button_bg"));
         Grid.SetColumn(actions, 1);
         fileHeader.Children.Add(actions);
         detail.Children.Add(Box(V(t, "file_header_bg", text.With(a: 0.08).Over(background)), fileHeader, from: "var file_header_bg"));
@@ -286,13 +287,13 @@ internal static partial class Preview
         window.Children.Add(columns);
         Grid.SetRow(body, 3);
         window.Children.Add(body);
-        return new Border { Background = Brush(background), Child = window };
+        return new Border { Background = Brush(background), Child = window, Tag = "global background" };
     }
 
-    private static Border Button(string text, Rgba background, Rgba foreground) => new()
+    private static Border Button(string text, Rgba background, Rgba foreground, string? textFrom = null) => new()
     {
         Background = Brush(background), CornerRadius = new CornerRadius(4), Padding = new Thickness(10, 3), VerticalAlignment = VerticalAlignment.Center,
-        Child = Label(text, foreground, 11)
+        Child = Label(text, foreground, 11, from: textFrom)
     };
 
     // ---- Sublime Text ----
