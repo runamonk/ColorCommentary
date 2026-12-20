@@ -408,6 +408,7 @@
 			"highlighted_button_dark_bg": "color(var(base0B) blend(var(base00) 50%))",
 			"repository_tab_bar_bg": "color(var(base00) blend(black 50%))",
 			"repository_tab_selected_bg": "var(header_bg)",
+			"repository_tab_selected_edge": "var(blue)",
 			"tab_label_selected": "color(var(label_color) min-contrast(var(repository_tab_selected_bg) 4.5))",
 			"tab_label_dim": "color(var(base04) min-contrast(var(repository_tab_bar_bg) 3.5))",
 			"details_tab_label_dim": "color(var(base04) min-contrast(var(tab_bar_bg) 3.5))",
@@ -449,7 +450,7 @@
 					"selected"
 				],
 				"layer1.tint": "var(repository_tab_selected_bg)",
-				"layer3.tint": "var(blue)",
+				"layer3.tint": "var(repository_tab_selected_edge)",
 				"layer3.opacity": 0.9
 			},
 			{

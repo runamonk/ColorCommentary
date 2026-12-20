@@ -95,8 +95,8 @@ internal static partial class Preview
         // One tab per repository along the top, the open one in the toolbar's color.
         var repoBar = V(t, "repository_tab_bar_bg", headerBg);
         var tabEdge = V(t, "repository_tab_bar_border_bg", label).With(a: 0.25);
-        // Themes made here mark the open tab with accent edges.
-        var accent = t.Variable("tab_label_selected") != null ? t.Variable("blue") : null;
+        // Lines either side of the open tab, drawn at 0.9 opacity like the rule that sets them. Transparent hides them.
+        var accent = t.Variable("repository_tab_selected_edge") is { } edge ? edge.With(a: edge.A * 0.9) : (Rgba?)null;
         var repoTabs = new StackPanel { Orientation = Orientation.Horizontal, Height = 32 };
         foreach (var (name, open) in new[] { ("div", false), ("Squeaker", false), ("color-commentary", true), ("SplitPersonality", false) })
         {

@@ -58,6 +58,31 @@ public class PlaceholderTests
     }
 
     [Fact]
+    public void TheOpenTabsEdgesGetTheirOwnColor()
+    {
+        using var t = new TestInstall();
+        t.BuiltIn("Theme - Merge", ("Merge Dark.sublime-theme", Merge));
+        var path = t.Loose("User", "Mine.sublime-theme", """{ "extends": "Merge Dark.sublime-theme", "variables": { "header_bg": "#ff0000" } }""");
+        var doc = ThemeDocument.Load(t.Install, "Mine.sublime-theme");
+        Assert.True(doc.Entries.Single(e => e.Key == "repository_tab_selected_edge").Placeholder);
+        doc.Entries.Single(e => e.Key == "repository_tab_selected_edge").Expression = "transparent";
+        ThemeWriter.Save(doc);
+
+        var json = SublimeJson.ParseObject(File.ReadAllText(path));
+        Assert.Equal("transparent", json["variables"]!["repository_tab_selected_edge"]!.GetValue<string>());
+        Assert.Contains(json["rules"]!.AsArray(), r => r!["layer3.tint"]?.GetValue<string>() == "var(repository_tab_selected_edge)");
+
+        // The shipped themes draw theirs from it too, so it isn't tied to blue.
+        var shipped = DefaultThemes.Load(null);
+        Assert.NotEmpty(shipped);
+        foreach (var theme in shipped)
+        {
+            Assert.Equal("var(blue)", theme.MergeTheme["variables"]!["repository_tab_selected_edge"]!.GetValue<string>());
+            Assert.DoesNotContain(theme.MergeTheme["rules"]!.AsArray(), r => r!["layer3.tint"]?.GetValue<string>() == "var(blue)");
+        }
+    }
+
+    [Fact]
     public void AMissingSchemeGlobalIsListedAndOnlySavedOnceFilledIn()
     {
         using var t = new TestInstall();

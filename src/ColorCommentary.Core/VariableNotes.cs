@@ -356,6 +356,7 @@ public static class VariableNotes
         ["repository_tab_bar_bg"] = "Background of the repository tabs you're not on.",
         ["repository_tab_selected_bg"] = "Background of the repository tab you're on. Without it, Merge uses header_bg, the toolbar's color.",
         ["repository_tab_bar_border_bg"] = "The thin lines between repository tabs.",
+        ["repository_tab_selected_edge"] = "The lines either side of the repository tab you're on. Set it to transparent to take them away.",
         ["tab_bar_bg"] = "Background of the tab bar.",
         ["tab_button_fg"] = "Text of the Summary/Files tabs.",
         ["side_bar_container_bg"] = "Background of the left side bar with branches, remotes and tags.",

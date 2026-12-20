@@ -16,6 +16,9 @@ public static class Placeholders
     [
         new("repository_tab_selected_bg", "var(header_bg)", false,
             """{ "class": "tab_control", "attributes": ["selected"], "layer1.tint": "var(repository_tab_selected_bg)" }"""),
+        // The lines either side of the open repository tab; transparent takes them away.
+        new("repository_tab_selected_edge", "var(blue)", false,
+            """{ "class": "tab_control", "attributes": ["selected"], "layer3.tint": "var(repository_tab_selected_edge)", "layer3.opacity": 0.9 }"""),
         new("tab_label_selected", "var(label_color)", false,
             """{ "class": "tab_label", "parents": [{ "class": "tab_control", "attributes": ["selected"] }], "fg": "var(tab_label_selected)" }"""),
         // A general rule would also catch the selected tab, so the selected one gets Merge's own color back.
