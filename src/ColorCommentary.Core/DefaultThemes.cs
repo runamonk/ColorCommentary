@@ -220,11 +220,34 @@ public static class DefaultThemes
     {
         if (!IsDefault(document)) throw new InvalidOperationException($"{document.DisplayName} isn't a default theme.");
         var rootFolder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
-        var path = Path.GetFullPath(Path.Combine(rootFolder, document.DisplayName + ".json"));
-        if (!path.StartsWith(rootFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new IOException($"{document.DisplayName} can't be saved outside the themes folder.");
-        if (!File.Exists(path)) throw new IOException($"Themes/{document.DisplayName}.json is missing from {folder}.");
-        var root = SublimeJson.ParseObject(File.ReadAllText(path));
+        // The file holding this theme, whatever it's called; failing that, a fresh one from the copy built into the app.
+        JsonObject? root = null;
+        var path = "";
+        foreach (var file in Directory.GetFiles(rootFolder, "*.json"))
+        {
+            try
+            {
+                var json = SublimeJson.ParseObject(File.ReadAllText(file));
+                if (!string.Equals(Text(json["name"])?.Trim(), document.DisplayName, StringComparison.OrdinalIgnoreCase)) continue;
+                (root, path) = (json, file);
+                break;
+            }
+            catch (JsonException) { }
+        }
+        if (root == null)
+        {
+            var shipped = All.FirstOrDefault(t => string.Equals(t.Name, document.DisplayName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new IOException($"No file in {folder} holds {document.DisplayName}, and the app has no copy of it.");
+            path = Path.GetFullPath(Path.Combine(rootFolder, shipped.Name + ".json"));
+            if (!path.StartsWith(rootFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"{shipped.Name} can't be saved outside the themes folder.");
+            root = new JsonObject
+            {
+                ["name"] = shipped.Name, ["author"] = shipped.Author, ["variant"] = shipped.Dark ? "dark" : "light",
+                ["colors"] = new JsonObject(shipped.Colors.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value))),
+                ["scheme"] = shipped.Scheme.DeepClone(), ["text"] = shipped.TextTheme.DeepClone(), ["merge"] = shipped.MergeTheme.DeepClone()
+            };
+        }
         var partName = document.Kind == ThemeKind.ColorScheme ? "scheme"
             : document.Install.Product == SublimeProduct.Merge ? "merge" : "text";
         if (root[partName] is not JsonObject part) throw new IOException($"{document.DisplayName}.json has no {partName} theme.");

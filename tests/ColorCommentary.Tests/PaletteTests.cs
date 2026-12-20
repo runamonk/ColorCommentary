@@ -274,6 +274,37 @@ public class PaletteTests
     }
 
     [Fact]
+    public void SavingADefaultFindsItsFileByNameOrPutsItBack()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "cc-defaults-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            using var t = WithBuiltIns(SublimeProduct.Merge);
+            DefaultThemes.Materialize(t.Install, DefaultThemes.All);
+
+            // Renamed: saved into the file that holds it, not a new one.
+            File.WriteAllText(Path.Combine(folder, "Renamed.json"), OneTheme("Nord"));
+            var scheme = ThemeDocument.Load(t.Install, "Nord.sublime-color-scheme");
+            scheme.Entries.Single(e => e.Section == Section.Variables && e.Key == "base00").Expression = "#123456";
+            Assert.Equal(Path.Combine(folder, "Renamed.json"), DefaultThemes.Save(scheme, folder));
+            Assert.Single(Directory.GetFiles(folder));
+
+            // Gone: put back from the copy built into the app, with the edit.
+            File.Delete(Path.Combine(folder, "Renamed.json"));
+            scheme = ThemeDocument.Load(t.Install, "Nord.sublime-color-scheme");
+            scheme.Entries.Single(e => e.Section == Section.Variables && e.Key == "base00").Expression = "#654321";
+            var path = DefaultThemes.Save(scheme, folder);
+            Assert.Equal(Path.Combine(folder, "Nord.json"), path);
+            var nord = DefaultThemes.Parse(File.ReadAllText(path));
+            Assert.Equal("#654321", nord.Colors["base00"]);
+            Assert.Equal(DefaultThemes.All.Single(d => d.Name == "Nord").Colors["base05"], nord.Colors["base05"]);
+            Assert.True(JsonNode.DeepEquals(DefaultThemes.All.Single(d => d.Name == "Nord").Scheme["rules"], nord.Scheme["rules"]));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void UsingADefaultThemeInTextAlsoSwitchesItsScheme()
     {
         using var t = WithBuiltIns(SublimeProduct.Text);
