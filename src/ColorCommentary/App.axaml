@@ -86,7 +86,7 @@
         <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
         </Style>
-        <Style Selector="Button.action">
+        <Style Selector="Button.action, SplitButton.action">
             <Setter Property="CornerRadius" Value="7" />
             <Setter Property="Padding" Value="12,8" />
             <Setter Property="FontSize" Value="13" />

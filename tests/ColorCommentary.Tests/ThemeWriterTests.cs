@@ -89,6 +89,8 @@ public class ThemeWriterTests
         Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "Merge"));
         Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "a/b"));
         Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "  "));
+        Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "nord"));
+        Assert.NotNull(ThemeWriter.Problem(t.Install, ThemeKind.ColorScheme, "Nord"));
         Assert.Null(ThemeWriter.Problem(t.Install, ThemeKind.UiTheme, "Merge Pink"));
     }
 

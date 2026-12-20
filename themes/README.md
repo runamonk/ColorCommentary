@@ -1,21 +1,27 @@
-# Palettes
+# Default themes
 
-`palettes.json` is the list behind **New theme from palette**. Each palette is 16 Base16 colors;
-the app turns one into a UI theme and a matching color scheme for Sublime Text or Sublime Merge.
+Each file in this folder is one of the app's default themes. It holds the palette's 16 Base16 colors
+(`colors`), the color scheme (`scheme`), and the UI theme for Sublime Text (`text`) and Sublime Merge
+(`merge`). File names match the theme's `name`.
 
-The app ships with a copy, and checks this file on GitHub at most once a day when the picker opens,
-so a palette added here shows up without a new release.
+The app embeds these files in the build and writes them into a `ColorCommentary` package in each
+program's `Packages` folder, so installed copies get the defaults from the version they have.
+Themes you save yourself live in `Packages\User` and stay separate.
+
+When running from a repository build, **Save as… ▾ → Save default** writes an edited default theme back
+to its own JSON file here. Preview the result, then commit the file.
 
 ## Adding one
 
-- From [tinted-theming/schemes](https://github.com/tinted-theming/schemes):
-  `.\Import-Tinted.ps1 nord "gruvbox-dark-medium=Gruvbox Dark"` (upstream file name, then an optional name to show).
-- By hand: add an entry with `name`, `author`, `variant` (`dark` or `light`) and `base00`–`base0F`.
+Add a JSON file with a unique `name`, `author`, `variant` (`dark` or `light`), `base00`-`base0F` colors,
+and the `scheme`, `text` and `merge` objects. Palette colors are referred to by name so changing one
+recolors everything that uses it.
 
-Names must be unique. No `Dracula` here: that one's hand-made and lives in Merge's own Packages folder.
+No `Dracula`: that one is hand-made and lives in Merge's own Packages folder.
 
 ## Credit
 
-Palettes imported from tinted-theming/schemes keep their authors in `author`. That repository is
-MIT licensed, Copyright (c) 2022 Tinted Theming (https://github.com/tinted-theming).
-Autobiography, Carbon, Xanth and Cobalt are this app's own, built from its window themes.
+Default themes built from [tinted-theming/schemes](https://github.com/tinted-theming/schemes) keep their
+authors in `author`. That repository is MIT licensed, Copyright (c) 2022 Tinted Theming
+(https://github.com/tinted-theming). Autobiography, Carbon, Xanth and Cobalt are this app's own, built
+from its window themes.

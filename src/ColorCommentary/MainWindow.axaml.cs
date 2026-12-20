@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
 
     private readonly ThemeCatalog _themes = new(Program.DataFolder);
-    private readonly PaletteStore _palettes = new(Path.Combine(Program.DataFolder, "palettes"));
+    private readonly string? _defaultsFolder;
     private readonly Dictionary<SublimeProduct, SublimeInstall?> _installs = [];
     // Documents with unsaved edits stay here while you look at others, keyed by program and file name.
     private readonly Dictionary<string, ThemeDocument> _open = new(StringComparer.OrdinalIgnoreCase);
@@ -37,8 +37,11 @@ public partial class MainWindow : Window
 
     private sealed record Row(Entry Entry, Button Pick, Border Swatch, TextBlock Label, TextBox Box, Button Revert);
 
-    public MainWindow()
+    public MainWindow() : this(DefaultThemes.FindFolder(AppContext.BaseDirectory)) { }
+
+    internal MainWindow(string? defaultsFolder)
     {
+        _defaultsFolder = defaultsFolder;
         InitializeComponent();
         try { _themes.Reload(_settings.ColorTheme); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
@@ -73,7 +76,7 @@ public partial class MainWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.F5) Reload();
-            else if (e.Key == Avalonia.Input.Key.S && e.KeyModifiers == KeyModifiers.Control && SaveButton.IsEnabled) Save_Click(null, new RoutedEventArgs());
+            else if (e.Key == Avalonia.Input.Key.S && e.KeyModifiers == KeyModifiers.Control && _doc is { IsYours: true, Changed: true }) Save_Click(null, new RoutedEventArgs());
             else if (e.Key == Avalonia.Input.Key.F && e.KeyModifiers == KeyModifiers.Control) FilterBox.Focus();
         };
         ApplyTheme();
@@ -85,6 +88,7 @@ public partial class MainWindow : Window
     {
         _installs[SublimeProduct.Merge] = SublimeInstall.Find(SublimeProduct.Merge, _settings.MergeFolder);
         _installs[SublimeProduct.Text] = SublimeInstall.Find(SublimeProduct.Text, _settings.TextFolder);
+        ApplyDefaults();
         _filling = true;
         ProductBox.Items.Clear();
         foreach (var product in new[] { SublimeProduct.Merge, SublimeProduct.Text })
@@ -99,6 +103,31 @@ public partial class MainWindow : Window
         KindBox.SelectedIndex = _settings.LastWasScheme ? 1 : 0;
         _filling = false;
         ShowProduct();
+    }
+
+    // Writes the default themes into each program's ColorCommentary package.
+    private void ApplyDefaults()
+    {
+        IReadOnlyList<DefaultTheme> themes;
+        try { themes = DefaultThemes.Load(_defaultsFolder); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            Log("Couldn't read the default themes: " + e.Message);
+            return;
+        }
+        var backups = Path.Combine(Program.DataFolder, "backups", DateTime.Now.ToString("yyyy-MM-dd HHmmss"));
+        foreach (var install in _installs.Values.OfType<SublimeInstall>())
+        {
+            try
+            {
+                var backup = Path.Combine(backups, install.Name);
+                if (DefaultThemes.MoveUserCopies(install, themes, backup) is var moved and > 0)
+                    Log($"Moved {moved} old copies of the default themes out of {install.Name}'s User folder to {backup}.");
+                DefaultThemes.Materialize(install, themes);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            { Log($"Couldn't install the default themes for {install.Name}: {e.Message}"); }
+        }
     }
 
     private void ShowProduct()
@@ -411,11 +440,23 @@ public partial class MainWindow : Window
         var doc = _doc;
         NewButton.IsEnabled = _install != null;
         RevertButton.IsEnabled = doc?.Changed == true;
-        SaveAsButton.IsEnabled = doc != null;
-        SaveButton.IsEnabled = doc is { Changed: true, IsYours: true };
-        ToolTip.SetTip(SaveButton, doc?.IsYours == false
-            ? "Built-in and installed themes aren't changed in place; Save as makes your own copy."
-            : "Save your changes into this theme (Ctrl+S)");
+        var saveDefault = _defaultsFolder != null && doc != null && DefaultThemes.IsDefault(doc);
+        var own = doc?.IsYours == true;
+        SaveButton.IsVisible = !saveDefault;
+        SaveMenuButton.IsVisible = saveDefault;
+        SaveButton.Content = own ? "Save" : "Save as…";
+        SaveButton.IsEnabled = own ? doc is { Changed: true } : doc != null;
+        ToolTip.SetTip(SaveButton, own
+            ? "Save your changes into this theme (Ctrl+S)"
+            : "Built-in and installed themes aren't changed in place; Save as makes your own copy.");
+        if (saveDefault)
+        {
+            ToolTip.SetTip(SaveMenuButton, "Save as makes your own copy; Save default writes your changes into the repository's themes folder.");
+            SaveDefaultItem.IsEnabled = doc!.Changed;
+            ToolTip.SetTip(SaveDefaultItem, doc.Changed
+                ? $"Write your changes into themes/{doc.DisplayName}.json"
+                : "Change something first.");
+        }
         var inUse = InUse();
         UseButton.IsEnabled = doc is { Changed: false } && !inUse;
         ToolTip.SetTip(UseButton, doc?.Changed == true ? "Save first; the program uses what's saved."
@@ -432,6 +473,12 @@ public partial class MainWindow : Window
         BuildRows();
     }
 
+    private void SaveButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_doc is { IsYours: true }) Save_Click(sender, e);
+        else SaveAs_Click(sender, e);
+    }
+
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
         if (_doc is not { IsYours: true, Changed: true } doc) return;
@@ -444,6 +491,22 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
         { Log("Couldn't save: " + error.Message); }
+    }
+
+    // Developer-only: writes this default theme's edits back into its JSON file in the repository.
+    private void SaveDefault_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_doc is not { Changed: true } doc || _install == null || _defaultsFolder == null || !DefaultThemes.IsDefault(doc)) return;
+        try
+        {
+            var path = DefaultThemes.Save(doc, _defaultsFolder);
+            ApplyDefaults();
+            _open.Remove(OpenKey(doc.FileName));
+            Log($"Saved {Path.GetFileName(path)}.{(InUse() ? $" {_install.Name} picks it up straight away." : "")}");
+            FillThemes(doc.FileName);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
+        { Log("Couldn't save the default theme: " + error.Message); }
     }
 
     private async void SaveAs_Click(object? sender, RoutedEventArgs e)
@@ -470,7 +533,14 @@ public partial class MainWindow : Window
     private async void New_Click(object? sender, RoutedEventArgs e)
     {
         if (_install is not { } install) return;
-        var choice = await PaletteDialog.Ask(this, install, _palettes);
+        IReadOnlyList<DefaultTheme> themes;
+        try { themes = DefaultThemes.Load(_defaultsFolder); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            Log("Couldn't read the palettes: " + error.Message);
+            return;
+        }
+        var choice = await PaletteDialog.Ask(this, install, themes);
         if (choice == null) return;
         // Replacing one this app made: unsaved edits to it would be lost, and an open copy would be stale.
         var files = new[] { choice.Name + ".sublime-theme", choice.Name + ".sublime-color-scheme" };
@@ -482,8 +552,8 @@ public partial class MainWindow : Window
         foreach (var file in files) _open.Remove(OpenKey(file));
         try
         {
-            var made = PaletteThemes.Create(install, choice.Palette, choice.Name);
-            if (choice.Use) PaletteThemes.Use(install, made);
+            var made = DefaultThemes.Create(install, choice.Theme, choice.Name);
+            if (choice.Use) DefaultThemes.Use(install, made);
             Log(choice.Use ? $"Made {choice.Name} and switched {install.Name} to it." : $"Made {choice.Name}. Use it to switch {install.Name} to it.");
             if (choice.Replacing) Log($"Replaced the {choice.Name} made before; the old files are kept as .bak.");
             FillThemes(Kind == ThemeKind.UiTheme ? made.Theme : made.Scheme);
@@ -509,6 +579,7 @@ public partial class MainWindow : Window
     private void Reload()
     {
         foreach (var install in _installs.Values) install?.Refresh();
+        ApplyDefaults();
         foreach (var key in _open.Where(o => !o.Value.Changed).Select(o => o.Key).ToList()) _open.Remove(key);
         FillThemes(_doc?.FileName);
         Log("Read the themes again.");

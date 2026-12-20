@@ -17,8 +17,16 @@
         <Button x:Name="RevertButton" Classes="action quiet" Content="Revert" ToolTip.Tip="Undo every change since it was opened" Click="Revert_Click" />
         <Button x:Name="NewButton" Classes="action" Content="New…" Click="New_Click"
                 ToolTip.Tip="Make a UI theme and a matching color scheme from a palette" />
-        <Button x:Name="SaveAsButton" Classes="action" Content="Save as…" Click="SaveAs_Click" />
-        <Button x:Name="SaveButton" Classes="action" Content="Save" Click="Save_Click" />
+        <Grid>
+          <Button x:Name="SaveButton" Classes="action" Content="Save" Click="SaveButton_Click" />
+          <SplitButton x:Name="SaveMenuButton" Classes="action" Content="Save as…" Click="SaveAs_Click" IsVisible="False">
+            <SplitButton.Flyout>
+              <MenuFlyout>
+                <MenuItem x:Name="SaveDefaultItem" Header="Save default" Click="SaveDefault_Click" />
+              </MenuFlyout>
+            </SplitButton.Flyout>
+          </SplitButton>
+        </Grid>
         <Button x:Name="UseButton" Classes="action primary" Content="Use it" Click="Use_Click" />
       </StackPanel>
     </Grid>

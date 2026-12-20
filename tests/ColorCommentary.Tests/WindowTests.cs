@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -67,7 +68,8 @@ public sealed class WindowTests : IDisposable
         header.Text = "color(#202020 l(+ 20%))";
         Settle();
         Assert.True(Find<Button>(window, "RevertButton").IsEnabled);
-        Assert.False(Find<Button>(window, "SaveButton").IsEnabled);
+        Assert.Equal("Save as…", Find<Button>(window, "SaveButton").Content);
+        Assert.True(Find<Button>(window, "SaveButton").IsEnabled);
         Assert.False(Find<Button>(window, "UseButton").IsEnabled);
         Assert.Contains("unsaved", (string)((ComboBoxItem)Find<ComboBox>(window, "ThemeBox").SelectedItem!).Content!);
 
@@ -90,6 +92,7 @@ public sealed class WindowTests : IDisposable
         themes.SelectedItem = themes.Items.OfType<ComboBoxItem>().Single(i => (string)i.Tag! == "Merge Blue.sublime-theme");
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Merge Blue   (yours)", ((ComboBoxItem)themes.SelectedItem).Content);
+        Assert.Equal("Save", Find<Button>(window, "SaveButton").Content);
         Box(window, "header_fg").Text = "#ffffff";
         Settle();
         Assert.True(Find<Button>(window, "SaveButton").IsEnabled);
@@ -166,9 +169,6 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public void NewMakesAThemeAndSchemeFromAPaletteAndSwitchesToThem()
     {
-        // Checked today already, so the dialog doesn't go to the network.
-        Directory.CreateDirectory(Path.Combine(_data, "palettes"));
-        File.WriteAllText(Path.Combine(_data, "palettes", "palettes.etag"), "");
         var window = new MainWindow();
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -179,17 +179,87 @@ public sealed class WindowTests : IDisposable
         filter.Text = "storm";
         Dispatcher.UIThread.RunJobs();
         var list = dialog.GetVisualDescendants().OfType<ListBox>().Single();
-        Assert.Equal("Tokyo Night Storm", ((Palette)((ListBoxItem)list.SelectedItem!).Tag!).Name);
+        Assert.Equal("Tokyo Night Storm", ((DefaultTheme)((ListBoxItem)list.SelectedItem!).Tag!).Name);
+        var name = dialog.GetVisualDescendants().OfType<TextBox>().ElementAt(1);
+        Assert.Equal("Tokyo Night Storm 2", name.Text);
         var create = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Create");
         Assert.True(create.IsEnabled);
         create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
 
-        Assert.True(File.Exists(_sublime.User("Tokyo Night Storm.sublime-theme")));
-        Assert.Equal("Tokyo Night Storm.sublime-theme", ThemeWriter.CurrentTheme(_sublime.Install));
-        Assert.Equal("Tokyo Night Storm.sublime-color-scheme", ThemeWriter.SchemeFor(_sublime.Install, "Tokyo Night Storm.sublime-theme"));
-        Assert.Equal("Tokyo Night Storm   (in use, yours)", (Find<ComboBox>(window, "ThemeBox").SelectedItem as ComboBoxItem)?.Content);
+        Assert.True(File.Exists(_sublime.User("Tokyo Night Storm 2.sublime-theme")));
+        Assert.Equal("Tokyo Night Storm 2.sublime-theme", ThemeWriter.CurrentTheme(_sublime.Install));
+        Assert.Equal("Tokyo Night Storm 2.sublime-color-scheme", ThemeWriter.SchemeFor(_sublime.Install, "Tokyo Night Storm 2.sublime-theme"));
+        Assert.Equal("Tokyo Night Storm 2   (in use, yours)", (Find<ComboBox>(window, "ThemeBox").SelectedItem as ComboBoxItem)?.Content);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void ADefaultThemeIsNotSavedInPlaceOutsideDev()
+    {
+        var window = new MainWindow();
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var themes = Find<ComboBox>(window, "ThemeBox");
+        themes.SelectedItem = themes.Items.OfType<ComboBoxItem>().Single(i => (string)i.Tag! == "Nord.sublime-theme");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Save as…", Find<Button>(window, "SaveButton").Content);
+        Assert.True(Find<Button>(window, "SaveButton").IsVisible);
+        Assert.False(Find<SplitButton>(window, "SaveMenuButton").IsVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void InDevADefaultThemeCanBeSavedBackToItsJsonFile()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "cc-themes-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            JsonObject Colors()
+            {
+                var colors = new JsonObject();
+                foreach (var key in Palette.Keys) colors[key] = "#808080";
+                return colors;
+            }
+            var merge = new JsonObject { ["extends"] = "Merge Dark.sublime-theme", ["variables"] = Colors(), ["rules"] = new JsonArray() };
+            merge["variables"]!["accent"] = "#123456";
+            var root = new JsonObject
+            {
+                ["name"] = "Mine", ["author"] = "me", ["variant"] = "dark", ["colors"] = Colors(),
+                ["scheme"] = new JsonObject { ["variables"] = Colors(), ["globals"] = new JsonObject { ["background"] = "var(base00)" }, ["rules"] = new JsonArray() },
+                ["text"] = new JsonObject { ["extends"] = "Default Dark.sublime-theme", ["variables"] = Colors(), ["rules"] = new JsonArray() },
+                ["merge"] = merge
+            };
+            File.WriteAllText(Path.Combine(folder, "Mine.json"), SublimeJson.Write(root));
+
+            var window = new MainWindow(folder);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var themes = Find<ComboBox>(window, "ThemeBox");
+            themes.SelectedItem = themes.Items.OfType<ComboBoxItem>().Single(i => (string)i.Tag! == "Mine.sublime-theme");
+            Dispatcher.UIThread.RunJobs();
+            var split = Find<SplitButton>(window, "SaveMenuButton");
+            Assert.True(split.IsVisible);
+            Assert.False(Find<Button>(window, "SaveButton").IsVisible);
+            Assert.Equal("Save as…", split.Content);
+            var item = ((MenuFlyout)split.Flyout!).Items.OfType<MenuItem>().Single();
+            Assert.Equal("Save default", item.Header);
+            Assert.False(item.IsEnabled);
+
+            Box(window, "accent").Text = "#abcdef";
+            Settle();
+            Assert.True(item.IsEnabled);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            var saved = SublimeJson.ParseObject(File.ReadAllText(Path.Combine(folder, "Mine.json")));
+            Assert.Equal("#abcdef", saved["merge"]!["variables"]!["accent"]!.GetValue<string>());
+            Assert.StartsWith("Saved Mine.json", Find<TextBlock>(window, "StatusText").Text);
+            Assert.Contains("#abcdef", File.ReadAllText(Path.Combine(_sublime.Data, "Packages", "ColorCommentary", "Mine.sublime-theme")));
+            window.Close();
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     private static IBrush? Brush(string key) =>

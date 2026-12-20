@@ -19,6 +19,7 @@ public static class ThemeWriter
         if (name.Length == 0) return "Give it a name.";
         if (name.Length > 100) return "That name is too long.";
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.')) return "A name can't contain \\ / : * ? \" < > | or end with a dot.";
+        if (DefaultThemes.IsReservedName(name)) return $"{name} is one of the default themes. Choose another name.";
         if (install.Named(name + Extension(kind)).Count > 0 || File.Exists(Path.Combine(install.UserFolder, name + Extension(kind))))
             return $"{install.Name} already has one called {name}.";
         return null;
@@ -135,7 +136,14 @@ public static class ThemeWriter
     {
         var install = document.Install;
         var preferences = Path.Combine(install.UserFolder, "Preferences.sublime-settings");
-        if (document.Kind == ThemeKind.UiTheme) SetSetting(install, preferences, "theme", document.FileName);
+        if (document.Kind == ThemeKind.UiTheme)
+        {
+            SetSetting(install, preferences, "theme", document.FileName);
+            // Text keeps its scheme separately, so a default theme brings its own scheme along.
+            var scheme = document.DisplayName + ".sublime-color-scheme";
+            if (install.Product == SublimeProduct.Text && DefaultThemes.IsDefault(document) && install.Named(scheme).Count > 0)
+                SetSetting(install, preferences, "color_scheme", scheme);
+        }
         else if (install.Product == SublimeProduct.Text) SetSetting(install, preferences, "color_scheme", document.FileName);
         else
         {
