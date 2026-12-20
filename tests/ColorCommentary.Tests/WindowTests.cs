@@ -111,6 +111,27 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TheWindowComesBackWhereAndHowBigItWas()
+    {
+        var window = new MainWindow();
+        window.Show();
+        window.Position = new PixelPoint(120, 90);
+        window.Width = 1300;
+        window.Height = 700;
+        Dispatcher.UIThread.RunJobs();
+        window.Close();
+        var saved = CommentarySettings.Read(Path.Combine(_data, "settings.json"));
+        Assert.Equal((120, 90, 1300d, 700d), (saved.WindowX, saved.WindowY, saved.WindowWidth, saved.WindowHeight));
+
+        var again = new MainWindow();
+        again.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new PixelPoint(120, 90), again.Position);
+        Assert.Equal(new Size(1300, 700), again.ClientSize);
+        again.Close();
+    }
+
+    [AvaloniaFact]
     public void ColorSchemesListTheirGlobalsAndRules()
     {
         var window = new MainWindow();

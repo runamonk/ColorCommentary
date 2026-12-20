@@ -34,6 +34,9 @@ public partial class MainWindow : Window
     private ThemeDocument? _scheme;
     private bool _filling;
     private bool _quitting;
+    // Where the window was before it was maximized, to come back to.
+    private PixelPoint? _normalPosition;
+    private Size _normalSize;
 
     private sealed record Row(Entry Entry, Button Pick, Border Swatch, TextBlock Label, TextBox Box, Button Revert);
 
@@ -46,7 +49,24 @@ public partial class MainWindow : Window
         try { _themes.Reload(_settings.ColorTheme); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         { Log("Couldn't read themes.json, so the built-in themes are used: " + e.Message); }
-        Opened += (_, _) => AppThemes.ApplyTitleBar(this, _themes.Resolve(_settings));
+        RestoreWindowBounds();
+        Opened += (_, _) =>
+        {
+            AppThemes.ApplyTitleBar(this, _themes.Resolve(_settings));
+            if (WindowState == WindowState.Normal)
+            {
+                _normalPosition = Position;
+                _normalSize = ClientSize;
+            }
+        };
+        PositionChanged += (_, _) =>
+        {
+            if (IsVisible && WindowState == WindowState.Normal) _normalPosition = Position;
+        };
+        SizeChanged += (_, e) =>
+        {
+            if (IsVisible && WindowState == WindowState.Normal) _normalSize = e.NewSize;
+        };
         Closing += OnClosing;
         _refresh.Tick += (_, _) =>
         {
@@ -588,13 +608,61 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         var unsaved = _open.Values.Where(d => d.Changed).Select(d => d.DisplayName).ToList();
-        if (_quitting || unsaved.Count == 0) return;
+        if (_quitting || unsaved.Count == 0)
+        {
+            SaveWindowBounds();
+            return;
+        }
         e.Cancel = true;
         if (await PromptDialog.Confirm(this, "Unsaved changes", $"Throw away your changes to {string.Join(", ", unsaved)}?", "Throw them away"))
         {
             _quitting = true;
             Close();
         }
+    }
+
+    // Back where it was last time, kept on a screen that's still there.
+    private void RestoreWindowBounds()
+    {
+        if (_settings.WindowWidth is double savedWidth && double.IsFinite(savedWidth) && savedWidth > 0)
+            Width = Math.Max(MinWidth, savedWidth);
+        if (_settings.WindowHeight is double savedHeight && double.IsFinite(savedHeight) && savedHeight > 0)
+            Height = Math.Max(MinHeight, savedHeight);
+        var hasPosition = _settings.WindowX.HasValue && _settings.WindowY.HasValue;
+        var position = hasPosition ? new PixelPoint(_settings.WindowX!.Value, _settings.WindowY!.Value) : Position;
+        var screen = Screens.ScreenFromPoint(position) ?? Screens.Primary;
+        if (screen != null)
+        {
+            var area = screen.WorkingArea;
+            Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, area.Width / screen.Scaling));
+            Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, area.Height / screen.Scaling));
+            var width = (int)Math.Ceiling(Width * screen.Scaling);
+            var height = (int)Math.Ceiling(Height * screen.Scaling);
+            position = new PixelPoint(
+                Math.Clamp(position.X, area.X, Math.Max(area.X, area.Right - width)),
+                Math.Clamp(position.Y, area.Y, Math.Max(area.Y, area.Bottom - height)));
+        }
+        if (hasPosition)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = position;
+        }
+        _normalPosition = hasPosition ? position : null;
+        _normalSize = new Size(Width, Height);
+        if (_settings.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowBounds()
+    {
+        var position = WindowState == WindowState.Normal ? Position : _normalPosition;
+        if (position is not PixelPoint point) return;
+        var size = WindowState == WindowState.Normal ? ClientSize : _normalSize;
+        Save(_settings with
+        {
+            WindowX = point.X, WindowY = point.Y,
+            WindowWidth = size.Width, WindowHeight = size.Height,
+            WindowMaximized = WindowState == WindowState.Maximized
+        });
     }
 
     // For the updater: closes without asking. Unsaved edits would be lost, so it only runs when nothing's unsaved.
