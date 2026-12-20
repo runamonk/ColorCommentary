@@ -133,6 +133,7 @@ public sealed class WindowTests : IDisposable
 
     [AvaloniaFact]
     public void ColorSchemesListTheirGlobalsAndRules()
+
     {
         var window = new MainWindow();
         window.Show();
@@ -171,6 +172,18 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("", Find<TextBox>(window, "FilterBox").Text);
         Assert.True(Box(window, "header_bg").IsFocused);
         Assert.StartsWith("header_bg: ", Find<TextBlock>(window, "StatusText").Text);
+
+        // The open tab's edges can be pointed at on their own, even before the theme sets them.
+        var edge = host.GetVisualDescendants().OfType<Border>().Last(b => b.Tag as string == "var repository_tab_selected_edge");
+        var edgeAt = edge.TranslatePoint(new Point(edge.Bounds.Width / 2, edge.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(edgeAt);
+        Dispatcher.UIThread.RunJobs();
+        Assert.StartsWith("repository_tab_selected_edge\n", ToolTip.GetTip(host) as string);
+        Assert.Contains("Click to add it", ToolTip.GetTip(host) as string);
+        window.MouseDown(edgeAt, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(edgeAt, Avalonia.Input.MouseButton.Left);
+        Settle();
+        Assert.True(Box(window, "repository_tab_selected_edge").IsFocused);
 
         // In a color scheme, a piece of code finds the rule that colors it.
         Find<ComboBox>(window, "KindBox").SelectedIndex = 1;

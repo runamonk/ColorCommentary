@@ -106,12 +106,25 @@ internal static partial class Preview
                 ? Label(name, V(t, "tab_label_selected", label), weight: t.Variable("tab_label_selected") != null ? FontWeight.Bold : FontWeight.Normal, from: "var tab_label_selected label_color")
                 : Label(name, V(t, "tab_label_dim", label.With(a: 0.9)), from: "var tab_label_dim label_color"));
             tab.Children.Add(Label("×", icon.With(a: 0.5), 13, from: "var icon_button_fg"));
-            repoTabs.Children.Add(new Border
+            var face = new Border
             {
                 Padding = new Thickness(12, 0), Child = tab, Background = Brush(open ? V(t, "repository_tab_selected_bg", headerBg) : repoBar),
-                BorderBrush = Brush(open && accent is { } a ? a : tabEdge), BorderThickness = open && accent != null ? new Thickness(1, 0, 1, 0) : new Thickness(0, 0, 1, 0),
+                BorderBrush = Brush(tabEdge), BorderThickness = open && accent != null ? new Thickness(0) : new Thickness(0, 0, 1, 0),
                 Tag = open ? "var repository_tab_selected_bg header_bg" : "var repository_tab_bar_bg"
-            });
+            };
+            if (!open)
+            {
+                repoTabs.Children.Add(face);
+                continue;
+            }
+            // The open tab's edges are their own pieces, a little wider than the line, so they can be pointed at and clicked.
+            // They're there even when the theme doesn't set them, so hovering says how to add them.
+            Border Edge(HorizontalAlignment side) => new()
+            {
+                Width = 5, HorizontalAlignment = side, Background = Brushes.Transparent, Tag = "var repository_tab_selected_edge",
+                Child = new Border { Width = 1, HorizontalAlignment = side, Background = accent is { } a ? Brush(a) : null }
+            };
+            repoTabs.Children.Add(new Grid { Children = { face, Edge(HorizontalAlignment.Left), Edge(HorizontalAlignment.Right) } });
         }
         repoTabs.Children.Add(new Border { Padding = new Thickness(10, 0), Child = Label("▾   +", icon.With(a: 0.6), 12, from: "var icon_button_fg") });
 
