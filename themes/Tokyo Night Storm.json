@@ -415,7 +415,9 @@
 			"file_badge_modified_fg": "color(var(base0D) min-contrast(var(file_header_bg) 4.5))",
 			"button_bg": "var(base02)",
 			"button_fg": "color(var(base06) min-contrast(var(base00) 6))",
-			"toggle_button_fg": "color(var(base05) min-contrast(var(toggle_button_bg) 4.5))"
+			"toggle_button_fg": "color(var(base05) min-contrast(var(toggle_button_bg) 4.5))",
+			"icon_button_fg": "var(red)",
+			"tag_ann_bg": "var(red)"
 		},
 		"rules": [
 			{
