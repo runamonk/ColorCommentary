@@ -447,8 +447,6 @@
 					"selected"
 				],
 				"layer1.tint": "var(repository_tab_selected_bg)",
-				"layer2.tint": "var(blue)",
-				"layer2.opacity": 0.12,
 				"layer3.tint": "var(blue)",
 				"layer3.opacity": 0.9
 			},
