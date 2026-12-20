@@ -191,7 +191,7 @@ public partial class MainWindow : Window
         ThemeBox.SelectedItem = item;
         _filling = false;
         if (item?.Tag is string chosen) Open(chosen);
-        else ClearDocument($"{_install.Name} has no {(Kind == ThemeKind.UiTheme ? "UI themes" : "color schemes")}.");
+        else ClearDocument($"{_install.Name} has no {(Kind == ThemeKind.UiTheme ? "app themes" : "code themes")}.");
     }
 
     // Marks the one in use, your own, and ones with unsaved changes.
@@ -233,6 +233,7 @@ public partial class MainWindow : Window
             return;
         }
         SchemeRow.IsVisible = _doc.Kind == ThemeKind.UiTheme;
+        ThemeCaption.Text = _doc.Kind == ThemeKind.UiTheme ? "App theme" : "Code theme";
         OwnOnly.IsVisible = _doc.Extends != null;
         if (_doc.Kind == ThemeKind.UiTheme) FillSchemes();
         else _scheme = null;
@@ -759,7 +760,7 @@ public partial class MainWindow : Window
         }
         if (_doc!.Kind != ThemeKind.ColorScheme)
         {
-            why = "That color comes from the color scheme. Pick Color schemes to change it.";
+            why = "That color comes from the color scheme. Pick Code themes to change it.";
             return null;
         }
         if (parts[0] == "global")

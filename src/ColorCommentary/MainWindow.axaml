@@ -5,15 +5,34 @@
         Title="Color Commentary" Width="1480" Height="840" MinWidth="1140" MinHeight="560" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource AppSurfaceBrush}">
   <Grid RowDefinitions="Auto,*,40">
-    <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="16,14,16,10">
-      <ComboBox x:Name="ProductBox" Width="160" AutomationProperties.Name="Program" ToolTip.Tip="Which program's themes" />
-      <ComboBox x:Name="KindBox" Grid.Column="1" Width="160" Margin="8,0,0,0" AutomationProperties.Name="Kind"
-                ToolTip.Tip="UI themes color the program's window; color schemes color code and diffs">
-        <ComboBoxItem Content="UI themes" />
-        <ComboBoxItem Content="Color schemes" />
+    <!-- The app theme and the code theme it's shown with sit side by side; each stays modest on a wide window. -->
+    <Grid Margin="16,14,16,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="3*" MaxWidth="400" />
+        <ColumnDefinition Width="2*" MaxWidth="340" />
+        <!-- Takes what's left on a wide window, so the pickers stay put and the buttons go right. -->
+        <ColumnDefinition Width="0.1*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <ComboBox x:Name="ProductBox" Width="140" AutomationProperties.Name="Program" ToolTip.Tip="Which program's themes" />
+      <ComboBox x:Name="KindBox" Grid.Column="1" Width="130" Margin="8,0,0,0" AutomationProperties.Name="Kind"
+                ToolTip.Tip="App themes (UI themes) color the program's window; code themes (color schemes) color code and diffs">
+        <ComboBoxItem Content="App themes" />
+        <ComboBoxItem Content="Code themes" />
       </ComboBox>
-      <ComboBox x:Name="ThemeBox" Grid.Column="2" Margin="8,0" HorizontalAlignment="Stretch" MaxDropDownHeight="520" AutomationProperties.Name="Theme" />
-      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+      <Grid Grid.Column="2" ColumnDefinitions="Auto,*" Margin="16,0,0,0">
+        <TextBlock x:Name="ThemeCaption" Text="App theme" VerticalAlignment="Center" Margin="0,0,0,3" Opacity="0.75" />
+        <ComboBox x:Name="ThemeBox" Grid.Column="1" Margin="8,0,0,0" HorizontalAlignment="Stretch" MaxDropDownHeight="520" AutomationProperties.Name="Theme" />
+      </Grid>
+      <Grid x:Name="SchemeRow" Grid.Column="3" ColumnDefinitions="Auto,*" Margin="16,0,0,0">
+        <TextBlock Text="Code theme" VerticalAlignment="Center" Margin="0,0,0,3" Opacity="0.75" />
+        <ComboBox x:Name="SchemeBox" Grid.Column="1" Margin="8,0,0,0" HorizontalAlignment="Stretch" MaxDropDownHeight="520"
+                  AutomationProperties.Name="Code theme"
+                  ToolTip.Tip="The color scheme for code and diffs. The app theme takes some colors from it, so the preview uses the one the program pairs with this theme." />
+      </Grid>
+      <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" Margin="8,0,0,0">
         <Button x:Name="RevertButton" Classes="action quiet" Content="Revert" ToolTip.Tip="Undo every change since it was opened" Click="Revert_Click" />
         <Button x:Name="NewButton" Classes="action" Content="New…" Click="New_Click"
                 ToolTip.Tip="Make a UI theme and a matching color scheme from a palette" />
@@ -47,16 +66,10 @@
         </Border>
       </Grid>
       <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns" />
-      <Grid Grid.Column="2" RowDefinitions="Auto,*">
-        <Grid x:Name="SchemeRow" ColumnDefinitions="Auto,*" Margin="0,0,0,10">
-          <TextBlock Text="Preview with" VerticalAlignment="Center" Opacity="0.75" />
-          <ComboBox x:Name="SchemeBox" Grid.Column="1" Margin="10,0,0,0" HorizontalAlignment="Stretch" MaxDropDownHeight="520"
-                    AutomationProperties.Name="Preview with color scheme"
-                    ToolTip.Tip="UI themes take some colors from the color scheme. This is the one the program uses with this theme." />
-        </Grid>
-        <Border x:Name="PreviewHost" Grid.Row="1" ToolTip.Tip="Click anything here to find the color behind it" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" />
+      <Grid Grid.Column="2">
+        <Border x:Name="PreviewHost" ToolTip.Tip="Click anything here to find the color behind it" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" />
         <!-- Outlines the piece of the preview under the mouse. -->
-        <Canvas x:Name="HoverLayer" Grid.Row="1" IsHitTestVisible="False" ClipToBounds="True">
+        <Canvas x:Name="HoverLayer" IsHitTestVisible="False" ClipToBounds="True">
           <Border x:Name="HoverBox" IsVisible="False" BorderBrush="#FFC800" BorderThickness="2" CornerRadius="3" Background="#22FFC800" BoxShadow="0 0 0 1 #000000" />
         </Canvas>
       </Grid>
